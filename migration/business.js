@@ -1,0 +1,61 @@
+/* Operações comerciais do novo painel. Não grava na planilha de origem. */
+(function(root){
+'use strict';
+const check=(v,m)=>{if(!v)throw Error(m)},clone=x=>JSON.parse(JSON.stringify(x));
+const date=x=>{check(typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x),'Data inválida.');const d=new Date(x+'T00:00:00Z');check(Number.isFinite(+d)&&d.toISOString().slice(0,10)===x,'Data inválida.');return x};
+const id=x=>{check(typeof x==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(x),'ID inválido.');return x};
+const cents=x=>{check(Number.isSafeInteger(x)&&x>=0,'Valor inválido.');return x};
+const label=x=>{check(typeof x==='string'&&x.trim().length>0&&x.length<=120,'Informe uma descrição válida.');return x.trim()};
+const note=x=>String(x??'').slice(0,500);
+function empty(){return {schema:1,cutover:null,archive:null,sales:[],expenses:[],investments:[],labor:root.BarracaDiarias.empty()}}
+function verify(s){
+ check(s&&s.schema===1,'Formato incompatível.');
+ root.BarracaDiarias.verify(s.labor);
+ if(s.archive!==null){check(s.archive?.schema==='barraca-legacy-v1','Histórico incompatível.');const rebuilt=root.BarracaLegacy.importArchive(s.archive.raw);check(JSON.stringify(rebuilt)===JSON.stringify(s.archive),'Histórico não confere com origem.');check(s.cutover&&(!rebuilt.lastDate||s.cutover>rebuilt.lastDate),'Data de transição inválida.');}
+ if(s.cutover!==null)date(s.cutover);
+ const after=d=>check(!s.cutover||d>=s.cutover,'Data anterior à transição. Consulte o histórico.');
+ for(const k of ['sales','expenses','investments']){
+  check(Array.isArray(s[k]),'Tabela inválida: '+k);
+  check(new Set(s[k].map(x=>x.id)).size===s[k].length,'ID duplicado: '+k);
+  for(const r of s[k]){id(r.id);date(r.date);after(r.date);cents(r.amount);check(typeof r.note==='string'&&r.note.length<=500,'Observação inválida.');if(k!=='sales')label(r.description);if(k==='expenses')label(r.category);if(k==='investments')check(['contribution','withdrawal','asset'].includes(r.kind),'Tipo de investimento inválido.');}
+ }
+ check(new Set(s.sales.map(x=>x.date)).size===s.sales.length,'Já existe fechamento de vendas nesta data.');
+ for(const x of [...s.labor.shifts,...s.labor.payments,...(s.labor.allocations||[])])after(x.date);
+ return s;
+}
+function apply(state,c){
+ verify(state);const s=clone(state);
+ switch(c.type){
+ case 'archive':{
+  check(!s.archive&&!s.sales.length&&!s.expenses.length&&!s.investments.length&&!s.labor.shifts.length&&!s.labor.payments.length,'Importe o histórico antes dos registros novos.');
+  const a=root.BarracaLegacy.importArchive(c.tables);check(!a.warnings.length,'Há divergências no histórico. Confira a origem.');
+  s.archive=a;s.cutover=date(c.cutover);break;
+ }
+ case 'sale':s.sales.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),note:note(c.note)});break;
+ case 'expense':s.expenses.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),category:label(c.category),description:label(c.description),note:note(c.note)});break;
+ case 'investment':s.investments.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),kind:c.kind,description:label(c.description),note:note(c.note)});break;
+ case 'labor':s.labor=root.BarracaDiarias.apply(s.labor,c.command);break;
+ default:throw Error('Ação desconhecida.');
+ }
+ return verify(s);
+}
+function report(s,from,to){
+ verify(s);date(from);date(to);check(from<=to,'Período inválido.');
+ const within=x=>x.date>=from&&x.date<=to;
+ const total=(a)=>a.filter(within).reduce((n,x)=>n+x.amount,0);
+ const history=(s.archive?.history||[]).filter(within);
+ const old=Object.fromEntries(['sales','labor','expense','result'].map(k=>[k,history.reduce((n,x)=>n+x[k],0)]));
+ const labor=root.BarracaDiarias.report(s.labor,from,to);
+ const sales=total(s.sales),expenses=total(s.expenses);
+ const investments=Object.fromEntries(['contribution','withdrawal','asset'].map(k=>[k,total(s.investments.filter(x=>x.kind===k))]));
+ // Histórico preserva o resultado registrado. Novas despesas operacionais assumem pagamento na data.
+ // Compras de estoque, transferências e integração externa ainda não incluídas.
+ return {from,to,legacyDays:history.length,newDays:s.sales.filter(within).length,
+ sales:old.sales+sales,operatingExpense:old.expense+expenses,laborAccrued:old.labor+labor.expenseAccrued,
+ operatingResult:old.result+sales-expenses-labor.expenseAccrued,
+ newOperatingCash:sales-expenses-labor.cashPaid,
+ newNetCash:sales-expenses-labor.cashPaid+investments.contribution-investments.withdrawal-investments.asset,
+ historicalCashAvailable:history.length===0,investments,labor,legacy:old};
+}
+root.BarracaBusiness={empty,verify,apply,report};
+})(globalThis);
