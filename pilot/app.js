@@ -26,11 +26,11 @@ bind('exportBefore',()=>{const raw=localStorage.getItem(key+'.beforeRestore');if
 function fileJson(id){const f=$(id).files[0];if(!f)throw Error('Selecione um arquivo JSON.');if(f.size>5*1024*1024)throw Error('Arquivo grande demais.');return f.text().then(JSON.parse)}
 async function withUi(fn){if(locked||cloudBusy||session?.state().busy){message('Operação bloqueada. Confira os dados locais.');return}cloudBusy=true;refreshCloud();try{await fn()}catch(e){message(e.message);$('cloudStatus').textContent=e.message}finally{cloudBusy=false;render();refreshCloud()}}
 $('archiveImport').onclick=()=>withUi(async()=>{if(model.archive)throw Error('Histórico já importado.');const tables=await fileJson('archiveFile'),cutover=val('cutover');const next=B.apply(model,{type:'archive',tables,cutover});if(!next.archive.history.length)throw Error('Histórico sem lançamentos.');if(!confirm('Importar '+next.archive.history.length+' lançamentos preservados e iniciar novo período em '+cutover+'? A planilha original não será alterada.'))return;persist(next);message('Histórico importado localmente. Confira os valores antes de usar.');$('archiveFile').value=''});
-$('import').onchange=()=>withUi(async()=>{try{const backup=await fileJson('import');if(backup.format!=='barraca-pilot-v1')throw Error('Formato de backup incompatível.');validateLocal(backup.data);if(!backup.data.archive)throw Error('Backup sem histórico.');if(!confirm('Restaurar este backup local? A versão atual será preservada.'))return;session?.stop('Automático pausado após importação.');localStorage.setItem(key+'.beforeRestore',persisted);persist(backup.data);message('Backup local restaurado. Confira a versão do Drive antes de enviar.')}finally{$('import').value=''}});
+$('import').onchange=()=>withUi(async()=>{try{const backup=await fileJson('import');if(backup.format!=='barraca-pilot-v1')throw Error('Formato de backup incompatível.');validateLocal(backup.data);if(!backup.data.archive)throw Error('Backup sem histórico.');if(!confirm('Restaurar este backup local? A versão atual será preservada.'))return;session?.stop('Automático pausado após importação.');localStorage.setItem(key+'.beforeRestore',persisted);if(localStorage.getItem(key+'.beforeRestore')!==persisted)throw Error('Cópia anterior não confirmada.');persist(backup.data);message('Backup local restaurado. Confira a versão do Drive antes de enviar.')}finally{$('import').value=''}});
 function refreshCloud(info){
  const connected=!!auth?.getAccount()&&localStorage.getItem(key+'.cloudAccount')===auth.getAccount()&&!locked&&navigator.onLine!==false;
  const active=connected&&!!session?.state().auto;const busy=cloudBusy||!!session?.state().busy||!!auth?.status().busy;
- for(const id of ['googleHome','googleSettings']){const e=$(id);e.textContent=connected?'Conectado ao Google':'Conectar ao Google';e.className='secondary '+(connected?'statusOn':'statusOff');e.disabled=!auth||busy||locked||navigator.onLine===false;}
+ for(const id of ['googleHome','googleSettings']){const e=$(id);e.textContent=connected?'Conectado ao Google':'Conectar ao Google';e.className='secondary '+(connected?'statusOn':'statusOff');e.disabled=!auth||!window.google?.accounts?.oauth2||busy||locked||navigator.onLine===false;}
  $('cloudAuto').className='secondary '+(active?'statusOn':'statusOff');$('cloudAuto').textContent=active?'Envio automático ativo':'Ativar envio automático';
  for(const id of ['cloudSend','cloudRestore','cloudHistory','cloudAuto'])$(id).disabled=!connected||busy;
  $('cloudSend').disabled=$('cloudSend').disabled||!model.archive;
@@ -53,7 +53,11 @@ function initCloud(){
   $('cloudHistory').onclick=()=>withUi(async()=>{const h=await protocol.head();$('cloudStatus').textContent=h?'Histórico remoto conferido. Versão atual: '+h.id.slice(-8):'Nenhuma versão no Drive.'});
   $('cloudAuto').onclick=()=>withUi(async()=>{if(session.state().auto)session.disable();else await session.enable()});
   $('cloudDisconnect').onclick=()=>{session.stop('Conexão encerrada.');auth.disconnect();refreshCloud()};
-  $('cloudStatus').textContent='Conecte a conta Google para sincronizar.';
+  $('cloudStatus').textContent='Carregando autorização Google...';
+  const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;
+  script.onload=()=>{$('cloudStatus').textContent='Conecte a conta Google para sincronizar.';refreshCloud()};
+  script.onerror=()=>{$('cloudStatus').textContent='Não foi possível carregar a autorização Google. Recarregue a página.';refreshCloud()};
+  document.head.append(script);
   setInterval(()=>{if(!auth.getAccount()&&session.state().auto)session.stop('Autorização expirada. Reconecte ao Google.');refreshCloud()},10000);
  }catch(e){auth=null;session=null;protocol=null;$('cloudStatus').textContent=e.message}refreshCloud();
 }
