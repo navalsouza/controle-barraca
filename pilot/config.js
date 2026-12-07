@@ -1,3 +1,2 @@
-// Cliente público OAuth (não inclua segredo). Ative somente após cadastrar a origem HTTPS exata no Google Cloud.
-// O piloto fica local até a configuração e a validação da implantação.
-globalThis.BarracaConfig=Object.freeze({clientId:'',origin:''});
+// Cliente OAuth público da Barraca. Não inclua segredo de cliente.
+globalThis.BarracaConfig=Object.freeze({clientId:'813189699634-1ed33gp9lstfkev1q492po6tqnhmnjr0.apps.googleusercontent.com',origin:'https://controle-barraca.pages.dev'});
