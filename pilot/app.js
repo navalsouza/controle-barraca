@@ -36,7 +36,7 @@ function refreshCloud(info){
  $('cloudSend').disabled=$('cloudSend').disabled||!model.archive;
  $('cloudAuto').disabled=$('cloudAuto').disabled||!model.archive;
  $('cloudDisconnect').disabled=!auth?.getToken()||busy;
- if(globalThis.BarracaConfig?.reviewOnly===true){$('cloudAuto').disabled=true;$('cloudRestore').disabled=$('cloudRestore').disabled||!!model.archive;}
+ if(globalThis.BarracaConfig?.reviewOnly===true){$('cloudAuto').disabled=true;$('cloudRestore').disabled=$('cloudRestore').disabled||!!model.archive&&!session?.base();}
  if(info?.msg)$('cloudStatus').textContent=info.msg;
 }
 function initCloud(){
@@ -50,8 +50,8 @@ function initCloud(){
   const connect=()=>withUi(async()=>{session.stop();try{await auth.connect({identify:remote.identify,approve:async a=>{const pin=localStorage.getItem(key+'.cloudAccount');if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');return !!pin||confirm('Vincular a conta '+a.email+'?')}});await session.bind();await protocol.head();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto()&&model.archive)await session.enable();else $('cloudStatus').textContent=globalThis.BarracaConfig?.reviewOnly===true?'Conectado. Envie uma cópia manual ou recupere em aparelho sem histórico; novos registros bloqueados.':'Conectado. Envie ou restaure a versão atual antes de editar em outro aparelho.'}catch(e){auth.disconnect();session.stop();throw e}});
   for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>auth.getAccount()? $('cloudStatus').scrollIntoView({block:'center'}):connect();
   $('cloudSend').onclick=()=>withUi(async()=>{if(!model.archive)throw Error('Importe o histórico primeiro.');await session.send();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
-  $('cloudRestore').onclick=()=>withUi(async()=>{if(globalThis.BarracaConfig?.reviewOnly===true&&model.archive)throw Error('Para testar a recuperação, use outro navegador ou dispositivo sem histórico local.');await session.restore();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
-  $('cloudHistory').onclick=()=>withUi(async()=>{const h=await protocol.head();$('cloudStatus').textContent=h?'Histórico remoto conferido. Versão atual: '+h.id.slice(-8):'Nenhuma versão no Drive.'});
+  $('cloudRestore').onclick=()=>withUi(async()=>{await session.restore({requireClean:!!model.archive});if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
+  $('cloudHistory').onclick=()=>withUi(async()=>{await session.inspect()});
   $('cloudAuto').onclick=()=>withUi(async()=>{if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Envio automático bloqueado na conferência.');if(session.state().auto)session.disable();else await session.enable()});
   $('cloudDisconnect').onclick=()=>{session.stop('Conexão encerrada.');auth.disconnect();refreshCloud()};
   $('cloudStatus').textContent='Carregando autorização Google...';
@@ -62,6 +62,7 @@ function initCloud(){
   setInterval(()=>{if(!auth.getAccount()&&session.state().auto)session.stop('Autorização expirada. Reconecte ao Google.');refreshCloud()},10000);
  }catch(e){auth=null;session=null;protocol=null;$('cloudStatus').textContent=e.message}refreshCloud();
 }
+setInterval(()=>{if(auth?.getAccount()&&model.archive&&!locked&&!cloudBusy&&!session?.state().busy&&navigator.onLine!==false)session.inspect().catch(e=>{$('cloudStatus').textContent='Conferência: '+e.message})},60000);
 window.addEventListener('storage',e=>{if(e.key===null||e.key===key||e.key===key+'.cloudBase'||e.key===key+'.cloudAccount'){locked=true;session?.invalidate();message('Outra aba alterou os dados. Recarregue antes de continuar.');refreshCloud()}});
 window.addEventListener('offline',()=>{session?.stop('Sem internet. Dados locais preservados.');refreshCloud()});window.addEventListener('online',()=>refreshCloud());
 render();initCloud();
