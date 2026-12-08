@@ -36,7 +36,7 @@ function refreshCloud(info){
  $('cloudSend').disabled=$('cloudSend').disabled||!model.archive;
  $('cloudAuto').disabled=$('cloudAuto').disabled||!model.archive;
  $('cloudDisconnect').disabled=!auth?.getToken()||busy;
- if(globalThis.BarracaConfig?.reviewOnly===true){for(const id of ['cloudSend','cloudRestore','cloudAuto'])$(id).disabled=true;}
+ if(globalThis.BarracaConfig?.reviewOnly===true){for(const id of ['cloudRestore','cloudAuto'])$(id).disabled=true;}
  if(info?.msg)$('cloudStatus').textContent=info.msg;
 }
 function initCloud(){
@@ -47,9 +47,9 @@ function initCloud(){
   const remote=BarracaDrive.create({getToken:()=>auth.getToken(),getAccount:()=>auth.getAccount()});
   protocol=BarracaSync.create({remote,hash,validate:x=>{validateLocal(x);if(!x.archive)throw Error('Backup remoto sem histórico.');return x}});
   session=BarracaCloudSession.create({storage:localStorage,key,readState:()=>model,replaceState:persist,validate:validateLocal,protocol,hash,getAccount:()=>auth.getAccount(),confirmAction:async t=>confirm(t),notify:refreshCloud});
-  const connect=()=>withUi(async()=>{session.stop();try{await auth.connect({identify:remote.identify,approve:async a=>{const pin=localStorage.getItem(key+'.cloudAccount');if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');return !!pin||confirm('Vincular a conta '+a.email+'?')}});await session.bind();await protocol.head();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto()&&model.archive)await session.enable();else $('cloudStatus').textContent='Conectado. Envie ou restaure a versão atual antes de editar em outro aparelho.'}catch(e){auth.disconnect();session.stop();throw e}});
+  const connect=()=>withUi(async()=>{session.stop();try{await auth.connect({identify:remote.identify,approve:async a=>{const pin=localStorage.getItem(key+'.cloudAccount');if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');return !!pin||confirm('Vincular a conta '+a.email+'?')}});await session.bind();await protocol.head();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto()&&model.archive)await session.enable();else $('cloudStatus').textContent=globalThis.BarracaConfig?.reviewOnly===true?'Conectado. Envie uma cópia manual para conferência; novos registros bloqueados.':'Conectado. Envie ou restaure a versão atual antes de editar em outro aparelho.'}catch(e){auth.disconnect();session.stop();throw e}});
   for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>auth.getAccount()? $('cloudStatus').scrollIntoView({block:'center'}):connect();
-  $('cloudSend').onclick=()=>withUi(async()=>{if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Envio bloqueado na conferência.');if(!model.archive)throw Error('Importe o histórico primeiro.');await session.send();if(session.wantsAuto())await session.enable()});
+  $('cloudSend').onclick=()=>withUi(async()=>{if(!model.archive)throw Error('Importe o histórico primeiro.');await session.send();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
   $('cloudRestore').onclick=()=>withUi(async()=>{if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Restauração remota bloqueada na conferência.');await session.restore();if(session.wantsAuto())await session.enable()});
   $('cloudHistory').onclick=()=>withUi(async()=>{const h=await protocol.head();$('cloudStatus').textContent=h?'Histórico remoto conferido. Versão atual: '+h.id.slice(-8):'Nenhuma versão no Drive.'});
   $('cloudAuto').onclick=()=>withUi(async()=>{if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Envio automático bloqueado na conferência.');if(session.state().auto)session.disable();else await session.enable()});
