@@ -28,7 +28,7 @@ function apply(state,c){
  switch(c.type){
  case 'archive':{
   check(!s.archive&&!s.sales.length&&!s.expenses.length&&!s.investments.length&&!s.labor.shifts.length&&!s.labor.payments.length,'Importe o histórico antes dos registros novos.');
-  const a=root.BarracaLegacy.importArchive(c.tables);check(!a.warnings.length,'Há divergências no histórico. Confira a origem.');
+  const a=root.BarracaLegacy.importArchive(c.tables);check(!a.warnings.length||(c.acceptHistoricalCommission===true&&a.warnings.every(w=>w.type==='saldo-comissao-divergente')),'Há divergências no histórico. Confira a origem.');
   s.archive=a;s.cutover=date(c.cutover);break;
  }
  case 'sale':s.sales.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),note:note(c.note)});break;
