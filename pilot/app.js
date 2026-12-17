@@ -48,7 +48,7 @@ function initCloud(){
   protocol=BarracaSync.create({remote,hash,validate:x=>{validateLocal(x);if(!x.archive)throw Error('Backup remoto sem histórico.');return x}});
   session=BarracaCloudSession.create({storage:localStorage,key,readState:()=>model,replaceState:persist,validate:validateLocal,protocol,hash,getAccount:()=>auth.getAccount(),confirmAction:async t=>confirm(t),notify:refreshCloud});
   const connect=()=>withUi(async()=>{session.stop();try{await auth.connect({identify:remote.identify,approve:async a=>{const pin=localStorage.getItem(key+'.cloudAccount');if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');return !!pin||confirm('Vincular a conta '+a.email+'?')}});await session.bind();await protocol.head();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto()&&model.archive)await session.enable();else $('cloudStatus').textContent=globalThis.BarracaConfig?.reviewOnly===true?'Conectado. Envie uma cópia manual ou recupere em aparelho sem histórico; novos registros bloqueados.':'Conectado. Envie ou restaure a versão atual antes de editar em outro aparelho.'}catch(e){auth.disconnect();session.stop();throw e}});
-  for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>auth.getAccount()? $('cloudStatus').scrollIntoView({block:'center'}):connect();
+  for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>auth.getAccount()?showAction('settingsAction'):connect();
   $('cloudSend').onclick=()=>withUi(async()=>{if(!model.archive)throw Error('Importe o histórico primeiro.');await session.send();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
   $('cloudRestore').onclick=()=>withUi(async()=>{await session.restore({requireClean:!!model.archive});if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
   $('cloudHistory').onclick=()=>withUi(async()=>{await session.inspect()});
@@ -81,7 +81,9 @@ function renderHome(){
 function changeMonth(delta){const [y,m]=$('homeMonth').value.split('-').map(Number),d=new Date(Date.UTC(y,m-1+delta,1));$('homeMonth').value=d.toISOString().slice(0,7);renderHome()}
 $('homeMonth').value=today.slice(0,7);$('homeMonth').onchange=renderHome;$('prevMonth').onclick=()=>changeMonth(-1);$('nextMonth').onclick=()=>changeMonth(1);
 $('showHistory').onclick=()=>{const e=$('dailyHistory');e.hidden=!e.hidden;$('showHistory').textContent=e.hidden?'Ver mais lançamentos':'Fechar histórico'};
-$('employeeJump').onclick=()=>$('employeeSection').scrollIntoView({behavior:'smooth',block:'start'});
+function showAction(id){const section=$(id);if(!section)return;const detail=section.querySelector('.actionDetails');if(detail)detail.open=true;$('barracaActions').open=false;section.scrollIntoView({block:'start'})}
+$('employeeJump').onclick=()=>showAction('employeeSection');
+for(const button of document.querySelectorAll('[data-open-action]'))button.onclick=()=>showAction(button.dataset.openAction);
 
 render();initCloud();
 })();

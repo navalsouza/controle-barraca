@@ -1,0 +1,34 @@
+name: Verificações da Barraca
+on:
+  pull_request:
+  push:
+    branches: [main, sia-barraca-menu]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar motor de diárias e histórico
+        run: |
+          node -r ./migration/diarias.js migration/diarias.test.js
+          node -r ./migration/diarias.js migration/allocations.test.js
+          node -r ./migration/diarias.js -r ./migration/legacy.js migration/legacy.test.js
+          node -r ./migration/diarias.js -r ./migration/legacy.js -r ./migration/business.js migration/business.test.js
+      - name: Testar sincronização com dados fictícios
+        run: |
+          node -r ./migration/sync.js migration/sync.test.js
+          node -r ./migration/drive.js migration/drive.test.js
+          node -r ./migration/cloud-session.js migration/cloud-session.test.js
+          node -r ./migration/google-auth.js migration/google-auth.test.js
+      - name: Testar interface SIA e build
+        run: |
+          node tests/sia-menu.test.mjs
+          find migration pilot -name '*.js' -print0 | xargs -0 -n 1 node --check
+          sh build-pages.sh
+          test -s dist/pilot/index.html
+          test -s dist/pilot/app.js
