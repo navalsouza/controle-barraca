@@ -31,6 +31,24 @@ function apply(state,c){
   const a=root.BarracaLegacy.importArchive(c.tables);check(!a.warnings.length||(c.acceptHistoricalCommission===true&&a.warnings.every(w=>w.type==='saldo-comissao-divergente')),'Há divergências no histórico. Confira a origem.');
   s.archive=a;s.cutover=date(c.cutover);break;
  }
+ case 'extendArchive':{
+  check(s.archive&&s.cutover,'Importe o histórico inicial primeiro.');
+  const next=root.BarracaLegacy.importArchive(c.tables),previous=s.archive,cutover=date(c.cutover);
+  check(next.history.length>previous.history.length,'O arquivo não acrescenta lançamentos ao histórico.');
+  check(cutover>=s.cutover&&cutover>next.lastDate,'A transição deve ser posterior ao último lançamento e não pode retroceder.');
+  check(!next.warnings.length||(c.acceptHistoricalCommission===true&&next.warnings.every(w=>w.type==='saldo-comissao-divergente')),'Há divergências no histórico. Confira a origem.');
+  const byDate=new Map(next.history.map(r=>[r.date,r]));
+  const signature=({sourceRow,...r})=>JSON.stringify(r);
+  for(const r of previous.history){const n=byDate.get(r.date);check(n&&signature(n)===signature(r),'Histórico anterior ausente ou alterado em '+r.date+'. Atualização bloqueada.');}
+  // Preserve detailed historic records, not just the daily totals.
+  for(const key of ['Despesas','Investimentos','_Jornadas']){
+   const normalize=r=>JSON.stringify(r.slice(0).reverse().filter((v,i,a)=>i>=a.findIndex(x=>x!==null&&x!=='')).reverse());
+   const rows=a=>a.filter(r=>r.some(x=>x!==null&&x!=='')).map(normalize);
+   const counts=new Map();for(const r of rows(next.raw[key]))counts.set(r,(counts.get(r)||0)+1);
+   for(const r of rows(previous.raw[key])){const n=counts.get(r)||0;check(n>0,'Detalhes históricos diferentes em '+key+'. Atualização bloqueada.');counts.set(r,n-1)}
+  }
+  s.archive=next;s.cutover=cutover;break;
+ }
  case 'sale':s.sales.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),note:note(c.note)});break;
  case 'expense':s.expenses.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),category:label(c.category),description:label(c.description),note:note(c.note)});break;
  case 'investment':s.investments.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),kind:c.kind,description:label(c.description),note:note(c.note)});break;

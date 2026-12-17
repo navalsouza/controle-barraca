@@ -41,3 +41,23 @@ assert.throws(()=>B.closeDay(ready,{...closing,date:'2026-11-05'}),/transição/
 assert.equal(JSON.stringify(ready),old);
 assert.deepEqual(B.verify(JSON.parse(JSON.stringify(closed.state))),closed.state);
 console.log('Fechamento diário: vendas, presença, diária, despesas anteriores e novas, atomicidade, histórico e prevenção de duplicidade aprovados.');
+
+const expanded=structuredClone(tables);
+expanded['Lançamentos'].push(['2026-11-06',500,0,0,0,0,'Não',0,0,0,500,'Novo dia histórico']);
+const extension={type:'extendArchive',tables:expanded,cutover:'2026-11-07',acceptHistoricalCommission:true};
+const staff=B.apply(migrated,{type:'labor',command:{type:'employee',id:'keep-staff',name:'Funcionária fictícia'}});
+const updated=B.apply(staff,extension);
+assert.equal(updated.archive.history.length,2);assert.equal(updated.cutover,'2026-11-07');
+assert.deepEqual(updated.archive.history[0],staff.archive.history[0]);assert.deepEqual(updated.labor,staff.labor);
+assert.equal(staff.archive.history.length,1);
+assert.equal(B.report(updated,'2026-11-01','2026-11-30').sales,150000);
+assert.throws(()=>B.apply(updated,extension),/não acrescenta/);
+assert.throws(()=>B.apply(ready,extension),/anterior à transição/);
+const changed=structuredClone(expanded);changed['Lançamentos'][1][1]=1001;changed['Lançamentos'][1][10]=901;
+assert.throws(()=>B.apply(staff,{...extension,tables:changed}),/anterior ausente ou alterado/);
+const detail=structuredClone(tables);detail.Despesas.push(['2026-11-05','Outros',10,'Fictício']);
+const detailed=B.apply(B.empty(),{...cmd,tables:detail,acceptHistoricalCommission:true});
+assert.throws(()=>B.apply(detailed,extension),/Detalhes históricos diferentes/);
+assert.throws(()=>B.apply(staff,{...extension,acceptHistoricalCommission:false}),/divergências/);
+assert.deepEqual(B.verify(JSON.parse(JSON.stringify(updated))),updated);
+console.log('Extensão histórica: preservação de registros e cadastros, bloqueio de alterações anteriores, sobreposição, divergências e remoção de detalhes aprovados.');
