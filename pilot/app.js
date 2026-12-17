@@ -66,9 +66,15 @@ $('archiveImport').onclick=()=>withUi(async()=>{if(!auth?.getAccount())throw Err
  if(cutover<=archive.lastDate)throw Error('Início do novo período deve ser posterior a '+archive.lastDate+'.');
  const count=archive.warnings.length;
  if(updating){
-  const next=B.apply(model,{type:'extendArchive',tables,cutover,acceptHistoricalCommission:count>0});
-  const added=next.archive.history.length-model.archive.history.length;
-  if(!confirm('Atualizar histórico de '+model.archive.history.length+' para '+next.archive.history.length+' lançamentos (+ '+added+')?\nTransição: '+displayDate(cutover)+'.\n'+count+' divergências de comissão serão preservadas sem criar obrigações.\nCadastros e registros novos permanecem intactos. Uma cópia local anterior será preservada.'))return;
+  const plan=B.archiveChanges(model.archive,archive);
+  const next=B.apply(model,{type:'extendArchive',tables,cutover,acceptHistoricalCommission:count>0,acceptReconciledHistory:true});
+  const summary='Atualizar histórico de '+model.archive.history.length+' para '+next.archive.history.length+' lançamentos?\n'+
+   'Novos registros: '+plan.added.length+'\n'+
+   'Ajustes reconhecidos de piso de R$ 50,00: '+plan.changes.length+'; aumento do custo histórico: '+money(plan.laborDelta)+'; redução correspondente do resultado.\n'+
+   'Registros explicitamente marcados TESTE V4 ausentes na planilha: '+plan.excluded.length+'\n'+
+   plan.excluded.map(x=>displayDate(x.date)+' — vendas '+money(x.sales)+'; funcionários '+money(x.labor)).join('\n')+
+   '\nTransição: '+displayDate(cutover)+'.\n'+count+' divergências de comissão serão preservadas sem criar obrigações.\nCadastros e registros novos permanecem intactos. Uma cópia local integral anterior será preservada.\nConfirme somente se a planilha atual deve ser a referência para esses ajustes.';
+  if(!confirm(summary))return;
   session?.stop('Automático pausado para atualização histórica.');
   const backupKey=key+'.beforeArchiveUpdate',old=localStorage.getItem(backupKey);
   if(old!==null&&old!==persisted)throw Error('Já existe uma cópia anterior de atualização. Preserve-a e solicite conferência antes de nova atualização.');
