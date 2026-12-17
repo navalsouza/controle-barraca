@@ -12,7 +12,7 @@ assert.equal(targets.length,9);assert.equal(new Set(targets).size,9);
 for(const id of targets)assert.match(html,new RegExp('<section id="'+id+'"><details class="actionDetails">'));
 assert.match(html,/<details id="barracaActions">/);
 assert.equal([...html.matchAll(/<details\b/g)].length,[...html.matchAll(/<\/details>/g)].length);
-assert.match(config,/reviewOnly:true/);
+assert.match(config,/reviewOnly:false/);
 const code=js.match(/function showAction\(id\)\{[^\n]+\}/)?.[0];
 assert.ok(code);
 const calls=[],sections=new Map(targets.map(id=>[id,{detail:{open:false},querySelector(){return this.detail},scrollIntoView(){calls.push(id)}}]));
@@ -20,7 +20,7 @@ const menu={open:true};const ctx={$:id=>id==='barracaActions'?menu:sections.get(
 vm.runInNewContext(code,ctx);
 for(const id of targets){menu.open=true;ctx.showAction(id);assert.equal(sections.get(id).detail.open,true);assert.equal(menu.open,false);}
 assert.deepEqual(calls,targets);ctx.showAction('unknown');assert.deepEqual(calls,targets);
-console.log('Menu SIA: nove destinos, controles preservados e modo conferência mantido.');
+console.log('Menu SIA: nove destinos, controles preservados e liberação condicionada à sincronização.');
 
 assert.match(html,/id="archiveFeedback"[^>]*role="status"/);
 assert.ok(html.indexOf('id="archiveImport"')<html.indexOf('id="archiveFeedback"'));
@@ -48,3 +48,35 @@ for(const id of ['businessRows','payments','shifts'])assert.match(js,new RegExp(
  assert.equal(get('archiveFeedback').dataset.state,'error');assert.match(get('archiveFeedback').textContent,/Operação bloqueada/);
 }
 console.log('SIA: datas brasileiras e retorno local da importação em processamento, sucesso, cancelamento, erro e bloqueio aprovados.');
+
+assert.match(html,/id="operationStatus"[^>]*role="status"/);
+assert.match(html,/id="closingFeedback"[^>]*role="status"/);
+assert.match(js,/await saveOperation\(draft.state,/);
+assert.match(js,/await saveOperation\(B.apply\(model,c\)\)/);
+{
+ const source=js.slice(js.indexOf('function operationBase('),js.indexOf('function run('));
+ const base={id:'base1',hash:'fictional-hash'},initial={archive:{},sales:[]};
+ let raw=JSON.stringify(initial),writes=0,sends=0,checks=0,active=true,remoteMatches=true,sendFails=false,afterCheck=null;
+ const ctx={BarracaConfig:{reviewOnly:false},locked:false,key:'test',persisted:raw,model:initial,navigator:{onLine:true},
+ localStorage:{getItem:()=>raw},
+ session:{state:()=>({auto:active}),base:()=>base,async send(automatic){assert.equal(automatic,true);sends++;if(sendFails)throw Error('Falha de rede')}},
+ protocol:{async canAuto(input){checks++;assert.equal(input.state,ctx.model);assert.equal(input.base,base);if(afterCheck)afterCheck();return remoteMatches}},
+ persist(next){writes++;ctx.model=next;raw=JSON.stringify(next);ctx.persisted=raw;}};
+ vm.runInNewContext(source,ctx);
+ const next={archive:{},sales:[{id:'fictional-sale'}]};
+ ctx.BarracaConfig.reviewOnly=true;await assert.rejects(()=>ctx.saveOperation(next),/conferência/);
+ ctx.BarracaConfig.reviewOnly=false;active=false;await assert.rejects(()=>ctx.saveOperation(next),/automático/);active=true;
+ ctx.navigator.onLine=false;await assert.rejects(()=>ctx.saveOperation(next),/Sem internet/);ctx.navigator.onLine=true;
+ ctx.model={archive:null};await assert.rejects(()=>ctx.saveOperation(next),/histórico/);ctx.model=initial;
+ remoteMatches=false;await assert.rejects(()=>ctx.saveOperation(next),/não corresponde/);remoteMatches=true;
+ afterCheck=()=>{ctx.locked=true};await assert.rejects(()=>ctx.saveOperation(next),/bloqueados/);ctx.locked=false;afterCheck=null;
+ assert.equal(writes,0);assert.equal(sends,0);
+ let callback=0;
+ assert.match(await ctx.saveOperation(next,()=>callback++),/salvo e sincronizado/);
+ assert.equal(writes,1);assert.equal(sends,1);assert.equal(callback,1);
+ sendFails=true;const subsequent={...next,sales:[...next.sales,{id:'other-fictional-sale'}]};
+ assert.match(await ctx.saveOperation(subsequent),/salvo no aparelho, mas envio não confirmado. Não repita/);
+ assert.equal(writes,2);assert.equal(sends,2);assert.equal(ctx.model,subsequent);
+ assert.ok(checks>=4);
+}
+console.log('Operação protegida: histórico, autorização automática, conexão, versão remota, alterações locais, gravação única e falha de envio com dados preservados.');
