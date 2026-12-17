@@ -8,7 +8,24 @@ function displayMonth(value){return typeof value==='string'?value.replace(/^(\d{
 function displayDates(value){return String(value).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,'$3/$2/$1')}
 function message(t){$('msg').textContent=displayDates(t)}
 function persist(next){if(locked||localStorage.getItem(key)!==persisted)throw Error('Dados locais bloqueados ou alterados em outra aba.');validateLocal(next);const raw=JSON.stringify(next);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)throw Error('Salvamento não confirmado.');persisted=raw;model=next;s=model.labor;render()}
-function business(c){try{if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Piloto em conferência; novos registros bloqueados.');if(cloudBusy||session?.state().busy)throw Error('Aguarde a operação de sincronização.');if(!model.archive)throw Error('Importe ou restaure o histórico antes de registrar.');persist(B.apply(model,c));session?.changed();message('Registro salvo no aparelho.')}catch(e){message(e.message)}}
+function operationBase(){
+ if(globalThis.BarracaConfig?.reviewOnly!==false)throw Error('Operação em conferência; novos registros bloqueados.');
+ if(locked||localStorage.getItem(key)!==persisted)throw Error('Dados locais bloqueados ou alterados em outra aba.');
+ if(!model.archive)throw Error('Importe ou restaure o histórico antes de registrar.');
+ if(navigator.onLine===false)throw Error('Sem internet. Conecte-se antes de registrar.');
+ if(!session?.state().auto||!session.base()||!protocol)throw Error('Conecte ao Google e confira a sincronização antes de registrar. O envio automático precisa estar ativo.');
+ return session.base();
+}
+async function saveOperation(next,onSaved=()=>{}){
+ const base=operationBase(),before=persisted;
+ if(!await protocol.canAuto({state:model,base}))throw Error('A cópia local não corresponde à versão atual do Drive. Confira a sincronização antes de registrar.');
+ const again=operationBase();
+ if(before!==persisted||again.id!==base.id||again.hash!==base.hash)throw Error('A versão local ou remota mudou. Confira antes de registrar.');
+ persist(next);onSaved();
+ try{await session.send(true);return 'Registro salvo e sincronizado com o Drive.';}
+ catch(e){return 'Registro salvo no aparelho, mas envio não confirmado. Não repita o lançamento. Confira a sincronização: '+e.message;}
+}
+function business(c){return withUi(async()=>{operationBase();const result=await saveOperation(B.apply(model,c));message(result);return result;},'operationFeedback')}
 function run(c){business({type:'labor',command:c})}
 function options(id,items){const e=$(id),old=e.value;e.replaceChildren();for(const [v,t] of items){const o=document.createElement('option');o.value=v;o.textContent=t;e.append(o)}if(items.some(x=>x[0]===old))e.value=old}
 function row(target,values){const tr=document.createElement('tr');for(const v of values){const td=document.createElement('td');if(typeof v==='object')td.append(v);else td.textContent=v;tr.append(td)}$(target).append(tr)}
@@ -36,9 +53,8 @@ function closingEmployees(){
  if(!box.children.length)box.textContent='Nenhum funcionário ativo cadastrado.';
 }
 $('saleDate').onchange=closingEmployees;
-bind('saleSave',()=>{
- if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Piloto em conferência; novos registros bloqueados.');
- if(locked||cloudBusy||session?.state().busy)throw Error('Aguarde a operação de sincronização.');
+$('saleSave').onclick=()=>withUi(async()=>{
+ operationBase();
  const shifts=[...$('closingEmployees').querySelectorAll('input:checked:not(:disabled)')].map(x=>({id:uid(),employeeId:x.value}));
  const amount=val('closingExpenseAmount'),category=val('closingExpenseCategory'),description=val('closingExpenseDescription');
  const expenses=amount===''?[]:[{id:uid(),amount:number('closingExpenseAmount'),category,description}];
@@ -46,8 +62,9 @@ bind('saleSave',()=>{
  const draft=B.closeDay(model,{id:uid(),date:val('saleDate'),amount:number('saleAmount'),note:val('saleNote'),shifts,expenses});
  const r=draft.report;
  if(!confirm('Confirmar fechamento de '+displayDate(val('saleDate'))+'?\nVendas: '+money(r.sales)+'\nFuncionários: '+money(r.laborAccrued)+'\nDespesas: '+money(r.operatingExpense)+'\nResultado sem CMV: '+money(r.operatingResult)+'\nPresenças novas: '+shifts.length+' · Despesas novas: '+expenses.length+'\nPagamentos de funcionários não serão registrados automaticamente.'))return;
- persist(draft.state);session?.changed();for(const id of ['saleAmount','saleNote','closingExpenseAmount','closingExpenseCategory','closingExpenseDescription'])$(id).value='';closingEmployees();message('Fechamento diário salvo no aparelho.');
-});bind('expenseSave',()=>business({type:'expense',id:uid(),date:val('expenseDate'),amount:number('expenseAmount'),category:val('expenseCategory'),description:val('expenseDescription')}));bind('investmentSave',()=>business({type:'investment',id:uid(),date:val('investmentDate'),amount:number('investmentAmount'),kind:val('investmentKind'),description:val('investmentDescription')}));bind('add',()=>run({type:'employee',id:uid(),name:val('name')}));bind('saveRate',()=>run({type:'rate',id:uid(),employeeId:val('rateEmployee'),from:val('rateDate'),rate:number('rate')}));bind('saveShift',()=>run({type:'shift',id:uid(),employeeId:val('shiftEmployee'),date:val('shiftDate'),extra:number('extra'),discount:number('discount')}));bind('pay',()=>{if(!val('payShift')&&val('payKind')!=='advance')throw Error('Selecione uma jornada para o pagamento.');run({type:'payment',id:uid(),employeeId:val('payEmployee'),date:val('payDate'),shiftId:val('payShift')||null,amount:number('payAmount'),kind:val('payKind')})});$('payEmployee').onchange=refreshShifts;$('credit').onchange=refreshAllocate;bind('allocate',()=>run({type:'allocate',id:uid(),paymentId:val('credit'),shiftId:val('allocateShift'),date:val('allocateDate'),amount:number('allocateAmount')}));bind('report',renderReport);function download(raw,name){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ const result=await saveOperation(draft.state,()=>{for(const id of ['saleAmount','saleNote','closingExpenseAmount','closingExpenseCategory','closingExpenseDescription'])$(id).value='';closingEmployees()});
+ message(result);return result;
+},'closingFeedback');bind('expenseSave',()=>business({type:'expense',id:uid(),date:val('expenseDate'),amount:number('expenseAmount'),category:val('expenseCategory'),description:val('expenseDescription')}));bind('investmentSave',()=>business({type:'investment',id:uid(),date:val('investmentDate'),amount:number('investmentAmount'),kind:val('investmentKind'),description:val('investmentDescription')}));bind('add',()=>run({type:'employee',id:uid(),name:val('name')}));bind('saveRate',()=>run({type:'rate',id:uid(),employeeId:val('rateEmployee'),from:val('rateDate'),rate:number('rate')}));bind('saveShift',()=>run({type:'shift',id:uid(),employeeId:val('shiftEmployee'),date:val('shiftDate'),extra:number('extra'),discount:number('discount')}));bind('pay',()=>{if(!val('payShift')&&val('payKind')!=='advance')throw Error('Selecione uma jornada para o pagamento.');run({type:'payment',id:uid(),employeeId:val('payEmployee'),date:val('payDate'),shiftId:val('payShift')||null,amount:number('payAmount'),kind:val('payKind')})});$('payEmployee').onchange=refreshShifts;$('credit').onchange=refreshAllocate;bind('allocate',()=>run({type:'allocate',id:uid(),paymentId:val('credit'),shiftId:val('allocateShift'),date:val('allocateDate'),amount:number('allocateAmount')}));bind('report',renderReport);function download(raw,name){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 bind('export',()=>{const raw=localStorage.getItem(key);if(!raw)throw Error('Nenhuma cópia local disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-backup-local.json')});
 bind('exportArchiveBefore',()=>{const raw=localStorage.getItem(key+'.beforeArchiveUpdate');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-atualizacao-historico.json')});
 bind('exportBefore',()=>{const raw=localStorage.getItem(key+'.beforeRestore');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-restauracao.json')});
@@ -55,8 +72,8 @@ function fileJson(id){const f=$(id).files[0];if(!f)throw Error('Selecione um arq
 async function withUi(fn,feedbackId=null){
  const feedback=(value,kind)=>{if(!feedbackId)return;const el=$(feedbackId);el.textContent=displayDates(value);el.dataset.state=kind;};
  if(locked||cloudBusy||session?.state().busy){const t='Operação bloqueada. Confira os dados locais ou aguarde a sincronização.';message(t);feedback(t,'error');return}
- cloudBusy=true;feedback('Conferindo o arquivo e os registros existentes…','busy');refreshCloud();
- try{const result=await fn();if(feedbackId)feedback(result||'Operação cancelada. Nenhuma alteração realizada.',result?'success':'notice')}
+ cloudBusy=true;feedback(feedbackId==='archiveFeedback'?'Conferindo o arquivo e os registros existentes…':'Conferindo e processando a operação…','busy');refreshCloud();
+ try{const result=await fn();if(feedbackId)feedback(result||'Operação cancelada. Nenhuma alteração realizada.',result&&!result.includes('envio não confirmado')?'success':'notice')}
  catch(e){message(e.message);$('cloudStatus').textContent=displayDates(e.message);feedback(e.message,'error')}
  finally{cloudBusy=false;render();refreshCloud()}
 }
@@ -98,6 +115,7 @@ function refreshCloud(info){
  $('cloudDisconnect').disabled=!auth?.getToken()||busy;
  if(globalThis.BarracaConfig?.reviewOnly===true){$('cloudAuto').disabled=true;$('cloudRestore').disabled=$('cloudRestore').disabled||!!model.archive&&!session?.base();}
  if(info?.msg)$('cloudStatus').textContent=info.msg;
+ $('operationStatus').textContent=globalThis.BarracaConfig?.reviewOnly!==false?'Modo conferência.':!model.archive?'Restaure ou importe o histórico antes de registrar.':active?'Envio automático ativo. Cada registro será conferido com a versão do Drive antes de salvar.':'Para registrar, conecte ao Google e ative o envio automático após conferir a versão local.';
 }
 function initCloud(){
  const cfg=globalThis.BarracaConfig;if(!cfg?.clientId||!cfg?.origin){$('cloudStatus').textContent='Google Drive aguardando configuração da origem e do cliente OAuth. Dados permanecem locais.';refreshCloud();return}
