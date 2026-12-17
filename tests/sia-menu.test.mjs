@@ -21,3 +21,30 @@ vm.runInNewContext(code,ctx);
 for(const id of targets){menu.open=true;ctx.showAction(id);assert.equal(sections.get(id).detail.open,true);assert.equal(menu.open,false);}
 assert.deepEqual(calls,targets);ctx.showAction('unknown');assert.deepEqual(calls,targets);
 console.log('Menu SIA: nove destinos, controles preservados e modo conferência mantido.');
+
+assert.match(html,/id="archiveFeedback"[^>]*role="status"/);
+assert.ok(html.indexOf('id="archiveImport"')<html.indexOf('id="archiveFeedback"'));
+assert.match(js,/\},'archiveFeedback'\);/);
+assert.match(js,/make\('span',displayDate\(x.date\)\)/);
+assert.match(js,/row\('historyRows',\[displayMonth\(m\)/);
+for(const id of ['businessRows','payments','shifts'])assert.match(js,new RegExp("row\\('"+id+"',\\[displayDate\\("));
+{
+ const formats=js.slice(js.indexOf('function displayDate('),js.indexOf('function persist('));
+ const handler=js.slice(js.indexOf('async function withUi('),js.indexOf("$('archiveImport').onclick"));
+ const fields=new Map();const get=id=>{if(!fields.has(id))fields.set(id,{textContent:'',dataset:{}});return fields.get(id)};
+ const ctx={$:get,locked:false,cloudBusy:false,session:null,refreshCloud(){},render(){}};
+ vm.runInNewContext(formats+'\n'+handler,ctx);
+ assert.equal(ctx.displayDate('2026-12-17'),'17/12/2026');
+ assert.equal(ctx.displayMonth('2026-12'),'12/2026');
+ assert.equal(ctx.displayDates('Até 2026-12-16 e 2026-12-17'),'Até 16/12/2026 e 17/12/2026');
+ await ctx.withUi(async()=>{assert.equal(get('archiveFeedback').dataset.state,'busy');return 'Histórico atualizado: 196 lançamentos.'},'archiveFeedback');
+ assert.equal(get('archiveFeedback').dataset.state,'success');
+ assert.match(get('archiveFeedback').textContent,/196 lançamentos/);
+ await ctx.withUi(async()=>{throw Error('Histórico anterior alterado em 2026-08-27.')},'archiveFeedback');
+ assert.equal(get('archiveFeedback').dataset.state,'error');assert.match(get('archiveFeedback').textContent,/27\/08\/2026/);
+ await ctx.withUi(async()=>{},'archiveFeedback');
+ assert.equal(get('archiveFeedback').dataset.state,'notice');
+ ctx.locked=true;await ctx.withUi(async()=>{throw Error('não deveria executar')},'archiveFeedback');
+ assert.equal(get('archiveFeedback').dataset.state,'error');assert.match(get('archiveFeedback').textContent,/Operação bloqueada/);
+}
+console.log('SIA: datas brasileiras e retorno local da importação em processamento, sucesso, cancelamento, erro e bloqueio aprovados.');
