@@ -20,3 +20,24 @@ assert.throws(()=>B.apply(empty,{...cmd,tables:bad,acceptHistoricalCommission:tr
 assert.throws(()=>B.apply(empty,{...cmd,cutover:'2026-11-05',acceptHistoricalCommission:true}),/transição/);
 assert.throws(()=>B.apply(migrated,{...cmd,acceptHistoricalCommission:true}),/histórico/);
 console.log('Transição: divergências de comissão preservadas mediante confirmação, totais intactos, sem obrigações novas, fechamentos divergentes e sobreposição bloqueados.');
+
+let ready=B.apply(migrated,{type:'labor',command:{type:'employee',id:'f1',name:'Funcionária fictícia'}});
+ready=B.apply(ready,{type:'labor',command:{type:'rate',id:'r1',employeeId:'f1',from:'2026-11-06',rate:5000}});
+ready=B.apply(ready,{type:'expense',id:'previous-expense',date:'2026-11-06',amount:1000,category:'Outros',description:'Já registrado'});
+const old=JSON.stringify(ready);
+const closing={id:'v-new',date:'2026-11-06',amount:100000,shifts:[{id:'shift-new',employeeId:'f1'}],expenses:[{id:'expense-new',amount:2000,category:'Outros',description:'Nova despesa'}]};
+const closed=B.closeDay(ready,closing);
+assert.equal(closed.report.sales,100000);
+assert.equal(closed.report.laborAccrued,5000);
+assert.equal(closed.report.operatingExpense,3000);
+assert.equal(closed.report.operatingResult,92000);
+assert.equal(closed.state.labor.payments.length,0);
+assert.equal(JSON.stringify(ready),old);
+assert.deepEqual(closed.state.archive,ready.archive);
+assert.throws(()=>B.closeDay(closed.state,closing),/Já existe/);
+assert.throws(()=>B.closeDay(ready,{...closing,shifts:[...closing.shifts,{id:'duplicate-shift',employeeId:'f1'}]}),/repetido/);
+assert.throws(()=>B.closeDay(ready,{...closing,expenses:[...closing.expenses,{id:'invalid',amount:-1,category:'X',description:'X'}]}));
+assert.throws(()=>B.closeDay(ready,{...closing,date:'2026-11-05'}),/transição/);
+assert.equal(JSON.stringify(ready),old);
+assert.deepEqual(B.verify(JSON.parse(JSON.stringify(closed.state))),closed.state);
+console.log('Fechamento diário: vendas, presença, diária, despesas anteriores e novas, atomicidade, histórico e prevenção de duplicidade aprovados.');
