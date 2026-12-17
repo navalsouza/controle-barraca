@@ -28,6 +28,7 @@ jobs:
       - name: Testar interface SIA e build
         run: |
           node tests/sia-menu.test.mjs
+          node tests/migration-transition.test.mjs
           find migration pilot -name '*.js' -print0 | xargs -0 -n 1 node --check
           sh build-pages.sh
           test -s dist/pilot/index.html
