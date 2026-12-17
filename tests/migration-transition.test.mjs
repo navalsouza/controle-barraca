@@ -61,3 +61,24 @@ assert.throws(()=>B.apply(detailed,extension),/Detalhes históricos diferentes/)
 assert.throws(()=>B.apply(staff,{...extension,acceptHistoricalCommission:false}),/divergências/);
 assert.deepEqual(B.verify(JSON.parse(JSON.stringify(updated))),updated);
 console.log('Extensão histórica: preservação de registros e cadastros, bloqueio de alterações anteriores, sobreposição, divergências e remoção de detalhes aprovados.');
+
+const originalTables=structuredClone(tables);
+originalTables['Lançamentos']=[tables['Lançamentos'][0],['2026-11-01',200,16,10,0,26,'Não',0,26,0,174,''],['2026-11-02',100,50,0,0,50,'Sim',50,100,0,0,'TESTE V4.']];
+const originalState=B.apply(B.empty(),{type:'archive',tables:originalTables,cutover:'2026-11-03'});
+const revised=structuredClone(originalTables);
+revised['Lançamentos']=[tables['Lançamentos'][0],['2026-11-01',200,16,10,0,50,'Não',0,50,0,150,''],['2026-11-03',300,0,0,0,0,'Não',0,0,0,300,''],['2026-11-04',400,0,0,0,0,'Não',0,0,0,400,'']];
+const rec={type:'extendArchive',tables:revised,cutover:'2026-11-05',acceptHistoricalCommission:true};
+assert.throws(()=>B.apply(originalState,rec),/anterior ausente ou alterado/);
+const nextArchive=globalThis.BarracaLegacy.importArchive(revised);
+const plan=B.archiveChanges(originalState.archive,nextArchive);
+assert.equal(plan.changes.length,1);assert.equal(plan.excluded.length,1);assert.equal(plan.added.length,2);assert.equal(plan.laborDelta,2400);
+const reconciled=B.apply(originalState,{...rec,acceptReconciledHistory:true});
+assert.equal(reconciled.archive.history.length,3);assert.deepEqual(reconciled.labor,originalState.labor);
+assert.equal(originalState.archive.history.length,2);assert.equal(originalState.archive.history[0].labor,2600);
+const incorrect=structuredClone(revised);incorrect['Lançamentos'][1][1]=201;incorrect['Lançamentos'][1][10]=151;
+assert.throws(()=>B.apply(originalState,{...rec,tables:incorrect,acceptReconciledHistory:true}),/Alteração não reconhecida/);
+const notTest=structuredClone(originalTables);notTest['Lançamentos'][2][11]='Venda real';
+const realState=B.apply(B.empty(),{type:'archive',tables:notTest,cutover:'2026-11-03'});
+assert.throws(()=>B.apply(realState,{...rec,acceptReconciledHistory:true}),/Registro anterior ausente/);
+assert.throws(()=>B.apply(originalState,{...rec,acceptReconciledHistory:true,acceptHistoricalCommission:false}),/divergências/);
+console.log('Reconciliação: piso de R$ 50,00, teste identificado, confirmação, preservação do histórico anterior e bloqueio de outras alterações aprovados.');
