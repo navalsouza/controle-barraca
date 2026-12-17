@@ -23,6 +23,25 @@ function verify(s){
  for(const x of [...s.labor.shifts,...s.labor.payments,...(s.labor.allocations||[])])after(x.date);
  return s;
 }
+// Reconcile a known historical minimum-wage correction and explicitly marked test entry.
+function archiveChanges(previous,next){
+ const byDate=new Map(next.history.map(r=>[r.date,r])),oldDates=new Set(previous.history.map(r=>r.date));
+ const changes=[],excluded=[],added=next.history.filter(r=>!oldDates.has(r.date)).map(r=>r.date);
+ const signature=({sourceRow,...r})=>JSON.stringify(r);
+ const stable=({sourceRow,commissionBalance,labor,result,...r})=>JSON.stringify(r);
+ for(const r of previous.history){
+  const n=byDate.get(r.date);
+  if(!n){
+   check(/^TESTE V4\.?$/i.test(r.note.trim()),'Registro anterior ausente em '+r.date+'. Atualização bloqueada.');
+   excluded.push({date:r.date,sales:r.sales,labor:r.labor,expense:r.expense,result:r.result});continue;
+  }
+  if(signature(n)===signature(r))continue;
+  const delta=n.labor-r.labor;
+  check(stable(n)===stable(r)&&r.daily===0&&r.commissionBalance===r.labor&&r.labor<5000&&n.commissionBalance===5000&&n.labor===5000&&delta>0&&n.result===r.result-delta,'Alteração não reconhecida em '+r.date+'. Atualização bloqueada.');
+  changes.push({date:r.date,before:r.labor,after:n.labor,delta});
+ }
+ return {added,changes,excluded,laborDelta:changes.reduce((n,r)=>n+r.delta,0)};
+}
 function apply(state,c){
  verify(state);const s=clone(state);
  switch(c.type){
@@ -37,9 +56,12 @@ function apply(state,c){
   check(next.history.length>previous.history.length,'O arquivo não acrescenta lançamentos ao histórico.');
   check(cutover>=s.cutover&&cutover>next.lastDate,'A transição deve ser posterior ao último lançamento e não pode retroceder.');
   check(!next.warnings.length||(c.acceptHistoricalCommission===true&&next.warnings.every(w=>w.type==='saldo-comissao-divergente')),'Há divergências no histórico. Confira a origem.');
-  const byDate=new Map(next.history.map(r=>[r.date,r]));
-  const signature=({sourceRow,...r})=>JSON.stringify(r);
-  for(const r of previous.history){const n=byDate.get(r.date);check(n&&signature(n)===signature(r),'Histórico anterior ausente ou alterado em '+r.date+'. Atualização bloqueada.');}
+  if(c.acceptReconciledHistory===true)archiveChanges(previous,next);
+  else {
+   const byDate=new Map(next.history.map(r=>[r.date,r]));
+   const signature=({sourceRow,...r})=>JSON.stringify(r);
+   for(const r of previous.history){const n=byDate.get(r.date);check(n&&signature(n)===signature(r),'Histórico anterior ausente ou alterado em '+r.date+'. Atualização bloqueada.');}
+  }
   // Preserve detailed historic records, not just the daily totals.
   for(const key of ['Despesas','Investimentos','_Jornadas']){
    const normalize=r=>JSON.stringify(r.slice(0).reverse().filter((v,i,a)=>i>=a.findIndex(x=>x!==null&&x!=='')).reverse());
@@ -87,5 +109,5 @@ function report(s,from,to){
  newNetCash:sales-expenses-labor.cashPaid+investments.contribution-investments.withdrawal-investments.asset,
  historicalCashAvailable:history.length===0,investments,labor,legacy:old};
 }
-root.BarracaBusiness={empty,verify,apply,report,closeDay};
+root.BarracaBusiness={empty,verify,apply,report,closeDay,archiveChanges};
 })(globalThis);
