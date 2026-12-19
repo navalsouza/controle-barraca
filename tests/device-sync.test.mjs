@@ -7,7 +7,15 @@ import '../migration/legacy.js';
 import '../migration/business.js';
 const B=globalThis.BarracaBusiness,origin='https://controle-barraca.pages.dev',key='barraca.pilot.real.v1';
 const tables={'Lançamentos':[['Data','Vendas (R$)','Comissão Jhuly (R$)','Extra Jhuly (R$)','Adiant. Jhuly (R$)','Saldo Jhuly (R$)','Selma trabalhou?','Diária Selma (R$)','Total Funcionários (R$)','Despesas (R$)','Resultado líquido (R$)','Observação'],['2026-11-05',1000,50,0,0,0,'Sim',40,90,10,900,'Fechamento fictício']], 'Funcionários':[[],[],['Nome','Regime','Valor diária (R$)','Ativo','Observação']], '_Jornadas':[[],[],['Data','Funcionário','Valor do dia (R$)','Origem','Observação','ID']], 'Despesas':[[]], 'Investimentos':[[]]};
-const initial=B.apply(B.empty(),{type:'archive',tables,cutover:'2026-11-06',acceptHistoricalCommission:true});
+let initial=B.apply(B.empty(),{type:'archive',tables,cutover:'2026-11-06',acceptHistoricalCommission:true});
+for(const command of [
+ {type:'employee',id:'ativo',name:'Pessoa Ativa'},
+ {type:'employee',id:'inativo',name:'Pessoa Inativa'},
+ {type:'rate',id:'diaria',employeeId:'inativo',from:'2026-12-01',rate:4000},
+ {type:'shift',id:'jornada',employeeId:'inativo',date:'2026-12-10'},
+ {type:'payment',id:'pagamento',employeeId:'inativo',date:'2026-12-10',shiftId:'jornada',amount:1000},
+ {type:'status',employeeId:'inativo',active:false}
+]) initial=B.apply(initial,{type:'labor',command});
 const marker='barraca-real-snapshot-v1';
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const root={id:'file0',mimeType:'application/json',name:'BARRACA-SNAPSHOT-REAL-ficticio.json',appProperties:{marker,parent:'root',hash:digest(initial),nonce:'ficticio'}};
@@ -106,5 +114,28 @@ try{
  // No confirmation beyond choosing to save the originating closures.
  assert.equal(dialogs.length,2);
  assert.ok(dialogs.every(x=>x.startsWith('Confirmar fechamento')));
+ // Only active cards on both device sizes; former staff remain manageable and payable.
+ for(const page of [pc,phone]){
+  assert.deepEqual(await page.locator('#homeEmployees .employeeCard strong').allTextContents(),['Pessoa Ativa']);
+  assert.match(await page.locator('#homeKpis').innerText(),/40,00/);
+  await page.locator('#employeeJump').click();
+  await page.locator('#employees tr').filter({hasText:'Pessoa Inativa'}).getByRole('button',{name:'Reativar'}).waitFor();
+  assert.match(await page.locator('#shifts').textContent(),/Pessoa Inativa/);
+  assert.match(await page.locator('#payments').textContent(),/Pessoa Inativa/);
+  assert.equal(await page.locator('#payEmployee option[value=inativo]').count(),1);
+ }
+ const before=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
+ await pc.locator('#employees tr').filter({hasText:'Pessoa Ativa'}).getByRole('button',{name:'Inativar'}).click();
+ await pc.locator('#homeEmployees').getByText('Nenhum funcionário ativo.').waitFor();
+ await pc.locator('#operationFeedback').getByText('Registro salvo e sincronizado com o Drive.').waitFor();
+ await pulse(phone);
+ await phone.locator('#homeEmployees').getByText('Nenhum funcionário ativo.').waitFor();
+ await pc.locator('#employees tr').filter({hasText:'Pessoa Inativa'}).getByRole('button',{name:'Reativar'}).click();
+ await pc.locator('#homeEmployees .employeeCard strong').getByText('Pessoa Inativa').waitFor();
+ await pc.locator('#operationFeedback').getByText('Registro salvo e sincronizado com o Drive.').waitFor();
+ await pulse(phone);
+ await phone.locator('#homeEmployees .employeeCard strong').getByText('Pessoa Inativa').waitFor();
+ const after=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
+ assert.deepEqual({...after,labor:{...after.labor,employees:before.labor.employees}},before);
 }finally{await browser.close();}
 console.log('Barraca: PC e celular se atualizam em ambos os sentidos, sem Restaurar; canal recebe só os totais após o Drive confirmar.');
