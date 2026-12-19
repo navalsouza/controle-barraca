@@ -37,7 +37,7 @@ function create({remote,hash,validate,byteLength=t=>new TextEncoder().encode(t).
   const confirmed=await read(made),latest=await current();check(latest?.id===made.id,'Outra versão apareceu; cópias preservadas.');
   return {status:'saved',base:confirmed.base};
  })}
- async function prepareRestore(){return exclusive(async()=>{const e=await current();check(e,'Nenhuma versão encontrada.');const r=await read(e);check((await current())?.id===e.id,'Versão mudou durante a leitura.');return r})}
+ async function prepareRestore({from=null}={}){return exclusive(async()=>{const entries=await remote.list(marker),e=head(entries);check(e,'Nenhuma versão encontrada.');if(from)check(entries.some(x=>x.id===from.id&&x.hash===from.hash),'A referência local não pertence ao histórico remoto confirmado.');const r=await read(e);check((await current())?.id===e.id,'Versão mudou durante a leitura.');return r})}
  async function canAuto({state,base}){return exclusive(async()=>{const h=await current();if(!h||!base||base.id!==h.id||base.hash!==h.hash)return false;if(await hash(raw(state))!==base.hash)return false;await read(h);return (await current())?.id===h.id})}
  return {send,prepareRestore,canAuto,head:current};
 }

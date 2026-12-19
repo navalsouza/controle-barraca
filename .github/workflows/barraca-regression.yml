@@ -40,3 +40,5 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Testar instalação da Barraca e aviso offline
         run: node tests/pwa-install.test.mjs
+      - name: Testar Barraca entre aparelhos e entrega dos totais
+        run: node tests/device-sync.test.mjs
