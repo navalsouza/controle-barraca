@@ -24,7 +24,15 @@ async function saveOperation(next,onSaved=()=>{}){
  const again=operationBase();
  if(before!==persisted||again.id!==base.id||again.hash!==base.hash)throw Error('A versão local ou remota mudou. Confira antes de registrar.');
  persist(next);onSaved();
- try{await session.send(true);if(globalThis.BarracaConfig?.siaDailyEnabled===true)queueSiaDaily();return 'Registro salvo e sincronizado com o Drive.';}
+ try{
+  await session.send(true);
+  if(globalThis.BarracaConfig?.siaOutboxEnabled===true){
+   const result=await queueOutbox();
+   return result==='queued'?'Registro salvo e sincronizado com o Drive. Totais na fila automática.':'Registro salvo no Drive. Os totais serão tentados novamente sem repetir o lançamento.';
+  }
+  if(globalThis.BarracaConfig?.siaDailyEnabled===true)queueSiaDaily();
+  return 'Registro salvo e sincronizado com o Drive.';
+ }
  catch(e){return 'Registro salvo no aparelho, mas envio não confirmado. Não repita o lançamento. Confira a sincronização: '+e.message;}
 }
 function business(c){return withUi(async()=>{operationBase();const result=await saveOperation(B.apply(model,c));message(result);return result;},'operationFeedback')}
@@ -119,10 +127,15 @@ function refreshCloud(info){
  if(info?.msg)$('cloudStatus').textContent=info.msg;
  $('operationStatus').textContent=globalThis.BarracaConfig?.reviewOnly!==false?'Modo conferência.':!model.archive?'Restaure ou importe o histórico antes de registrar.':active?'Sincronização automática ativa. Os registros são conferidos com o Drive antes de salvar.':'Para registrar, conecte ao Google e ative o envio automático após conferir a versão local.';
 }
-let siaIdentity=null,siaDaily=null,siaUiReady=false;
-function queueSiaDaily(){if(siaDaily&&!locked&&model.archive)siaDaily.remember(model);}
+let siaIdentity=null,siaDaily=null,siaUiReady=false,outbox=null;
+async function queueOutbox(){
+ const base=session?.base();
+ if(!outbox||!base||!model.archive||locked||navigator.onLine===false)return 'held';
+ try{const result=await outbox.deliver(model,base);return result.state;}catch{return 'retry'}
+}
+function queueSiaDaily(){if(globalThis.BarracaConfig?.siaOutboxEnabled===true)return;if(siaDaily&&!locked&&model.archive)siaDaily.remember(model);}
 function initSiaDaily(){
- if(siaUiReady||globalThis.BarracaConfig?.siaDailyEnabled!==true||!window.google?.accounts?.id||!globalThis.BarracaSiaDaily)return;
+ if(siaUiReady||globalThis.BarracaConfig?.siaOutboxEnabled===true||globalThis.BarracaConfig?.siaDailyEnabled!==true||!window.google?.accounts?.id||!globalThis.BarracaSiaDaily)return;
  const id=google.accounts.id,box=$('siaDailySignIn'),status=$('siaDailyStatus');
  if(!box||!status)return;
  siaUiReady=true;$('siaDailyPanel').hidden=false;
@@ -151,6 +164,15 @@ function initCloud(){
   auth=BarracaGoogleAuth.create({clientId:cfg.clientId,origin:cfg.origin,notify:()=>refreshCloud()});
   const remote=BarracaDrive.create({getToken:()=>auth.getToken(),getAccount:()=>auth.getAccount()});
   protocol=BarracaSync.create({remote,hash,validate:x=>{validateLocal(x);if(!x.archive)throw Error('Backup remoto sem histórico.');return x}});
+  if((cfg.siaOutboxEnabled===true||cfg.siaOutboxSetupAllowed===true)&&globalThis.BarracaSiaOutbox){
+   outbox=BarracaSiaOutbox.create({getToken:()=>auth.getToken(),getAccount:()=>auth.getAccount(),revision:args=>protocol.confirmedRevision(args),snapshot:BarracaSiaDaily.snapshot});
+   $('outboxSetup').hidden=cfg.siaOutboxSetupAllowed!==true;
+   $('outboxSetup').onclick=()=>withUi(async()=>{
+    if(!auth.getAccount())throw Error('Conecte a conta administrativa primeiro.');
+    await outbox.provision();await queueOutbox();
+    $('outboxStatus').textContent='Fila privada vinculada a esta conta. O coletor precisa estar configurado para ler essa fila.';
+   });
+  }
   session=BarracaCloudSession.create({storage:localStorage,key,readState:()=>model,replaceState:persist,validate:validateLocal,protocol,hash,getAccount:()=>auth.getAccount(),confirmAction:async t=>confirm(t),notify:refreshCloud});
   async function connect(quiet=false){
    session.stop();
@@ -185,7 +207,7 @@ async function receiveCloud(initial=false){
  if(globalThis.BarracaConfig?.reviewOnly!==false||!auth?.getAccount()||!session?.wantsAuto()||locked||(!initial&&cloudBusy)||session.state().busy||navigator.onLine===false||document.hidden)return;
  try{
   const result=await session.receive({isEmpty:raw=>raw===emptySnapshot,canReplace:()=>!syncDraft});
-  if((result.state==='received'||result.state==='current')&&model.archive&&globalThis.BarracaConfig.siaDailyEnabled===true)queueSiaDaily();
+  if((result.state==='received'||result.state==='current')&&model.archive){if(globalThis.BarracaConfig.siaOutboxEnabled===true)void queueOutbox();else if(globalThis.BarracaConfig.siaDailyEnabled===true)queueSiaDaily();}
  }catch(e){$('cloudStatus').textContent='Sincronização protegida: '+e.message;refreshCloud()}
 }
 setInterval(()=>void receiveCloud(),60000);

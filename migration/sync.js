@@ -39,7 +39,12 @@ function create({remote,hash,validate,byteLength=t=>new TextEncoder().encode(t).
  })}
  async function prepareRestore({from=null}={}){return exclusive(async()=>{const entries=await remote.list(marker),e=head(entries);check(e,'Nenhuma versão encontrada.');if(from)check(entries.some(x=>x.id===from.id&&x.hash===from.hash),'A referência local não pertence ao histórico remoto confirmado.');const r=await read(e);check((await current())?.id===e.id,'Versão mudou durante a leitura.');return r})}
  async function canAuto({state,base}){return exclusive(async()=>{const h=await current();if(!h||!base||base.id!==h.id||base.hash!==h.hash)return false;if(await hash(raw(state))!==base.hash)return false;await read(h);return (await current())?.id===h.id})}
- return {send,prepareRestore,canAuto,head:current};
+ async function confirmedRevision({state,base}){return exclusive(async()=>{
+  const entries=await remote.list(marker),h=head(entries);
+  check(h&&base?.id===h.id&&base.hash===h.hash&&await hash(raw(state))===h.hash,'A versão local não é a versão confirmada do Drive.');
+  return {id:h.id,hash:h.hash,sequence:entries.length};
+ })}
+ return {send,prepareRestore,canAuto,confirmedRevision,head:current};
 }
 root.BarracaSync={marker,head,create};
 })(globalThis);
