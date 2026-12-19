@@ -29,6 +29,7 @@ jobs:
         run: |
           node tests/sia-menu.test.mjs
           node tests/sia-daily.test.mjs
+          node tests/sia-outbox.test.mjs
           node tests/migration-transition.test.mjs
           find migration pilot -name '*.js' -print0 | xargs -0 -n 1 node --check
           sh build-pages.sh
@@ -41,4 +42,6 @@ jobs:
       - name: Testar instalação da Barraca e aviso offline
         run: node tests/pwa-install.test.mjs
       - name: Testar Barraca entre aparelhos e entrega dos totais
-        run: node tests/device-sync.test.mjs
+        run: |
+          node tests/device-sync.test.mjs
+          SIA_TEST_OUTBOX=1 node tests/device-sync.test.mjs

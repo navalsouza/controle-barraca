@@ -5,6 +5,7 @@ import {chromium} from 'playwright';
 import '../migration/diarias.js';
 import '../migration/legacy.js';
 import '../migration/business.js';
+const outboxMode=process.env.SIA_TEST_OUTBOX==='1';
 const B=globalThis.BarracaBusiness,origin='https://controle-barraca.pages.dev',key='barraca.pilot.real.v1';
 const tables={'Lançamentos':[['Data','Vendas (R$)','Comissão Jhuly (R$)','Extra Jhuly (R$)','Adiant. Jhuly (R$)','Saldo Jhuly (R$)','Selma trabalhou?','Diária Selma (R$)','Total Funcionários (R$)','Despesas (R$)','Resultado líquido (R$)','Observação'],['2026-11-05',1000,50,0,0,0,'Sim',40,90,10,900,'Fechamento fictício']], 'Funcionários':[[],[],['Nome','Regime','Valor diária (R$)','Ativo','Observação']], '_Jornadas':[[],[],['Data','Funcionário','Valor do dia (R$)','Origem','Observação','ID']], 'Despesas':[[]], 'Investimentos':[[]]};
 const initial=B.apply(B.empty(),{type:'archive',tables,cutover:'2026-11-06',acceptHistoricalCommission:true});
@@ -28,7 +29,9 @@ async function device(width,local=null){
   if(u.origin===origin){
    const p=u.pathname==='/pilot/'?'/pilot/index.html':u.pathname;
    if(!/^\/(pilot|migration)\/[A-Za-z.-]+\.(js|html)$/.test(p))return route.abort();
-   return route.fulfill({contentType:p.endsWith('.html')?'text/html':'application/javascript',body:readFileSync(new URL('..'+p,import.meta.url),'utf8')});
+   let body=readFileSync(new URL('..'+p,import.meta.url),'utf8');
+   if(p==='/pilot/config.js'&&outboxMode)body=body.replace('siaOutboxEnabled:false','siaOutboxEnabled:true');
+   return route.fulfill({contentType:p.endsWith('.html')?'text/html':'application/javascript',body});
   }
   if(u.origin==='https://accounts.google.com'&&u.pathname==='/gsi/client')return route.fulfill({contentType:'application/javascript',body:`
    let idCallback;
@@ -42,6 +45,10 @@ async function device(width,local=null){
   if(u.origin==='https://www.googleapis.com'){
    assert.equal(req.headers().authorization,'Bearer drive-ficticio');
    if(u.pathname==='/drive/v3/about')return reply({user:{permissionId:'account-ficticio',emailAddress:'barraca@example.invalid'}});
+   if(u.pathname==='/drive/v3/files'&&u.searchParams.get('q').includes('siaOutbox')){
+    assert.equal(outboxMode,true);
+    return reply({files:[{id:'queue-sheet',mimeType:'application/vnd.google-apps.spreadsheet',ownedByMe:true,shared:false,appProperties:{siaOutbox:'barraca-sia-outbox-v1'}}]});
+   }
    if(u.pathname==='/drive/v3/files')return reply({files:[...drive.values()].map(x=>x.meta)});
    if(u.pathname.startsWith('/drive/v3/files/')){
     const f=drive.get(u.pathname.split('/').at(-1));
@@ -57,7 +64,19 @@ async function device(width,local=null){
     return reply(meta);
    }
   }
+  if(u.origin==='https://sheets.googleapis.com'){
+   assert.equal(outboxMode,true);assert.equal(req.headers().authorization,'Bearer drive-ficticio');
+   assert.equal(u.searchParams.get('valueInputOption'),'RAW');
+   const row=req.postDataJSON().values[0];
+   assert.equal(row[0],'sia-outbox-row-v1');
+   assert.equal(row[2],[...drive.keys()].at(-1),'the durable queue only gets the confirmed current revision');
+   const totals=JSON.parse(row[5]);
+   for(const d of totals)assert.deepEqual(Object.keys(d).sort(),['day','expenses','labor','sales']);
+   accepted.push(totals);
+   return reply({spreadsheetId:'queue-sheet',updates:{updatedRows:1,updatedData:{values:[row]}}});
+  }
   if(u.pathname==='/v1/barraca/closing'){
+   assert.equal(outboxMode,false);
    assert.equal(req.headers().authorization,'Bearer id-ficticio');
    const body=req.postDataJSON();
    assert.equal(body.format,'sia-barraca-daily-v2');
@@ -78,13 +97,13 @@ async function closeDay(page,date,amount){
  await page.locator('#saleDate').fill(date);
  await page.locator('#saleAmount').fill(amount);
  await page.locator('#saleSave').click();
- await page.locator('#closingFeedback').filter({hasText:/salvo e sincronizado com o Drive/}).waitFor();
+ await page.locator('#closingFeedback').filter({hasText:outboxMode?/Totais na fila automática/:/salvo e sincronizado com o Drive/}).waitFor();
 }
 try{
  const [pc,phone]=await Promise.all([device(1440),device(390)]);
  await Promise.all([count(pc,0),count(phone,0)]);
  await pc.waitForFunction(()=>window.oauthPrompt==='none');
- await pc.evaluate(()=>window.approveRelay());
+ if(!outboxMode)await pc.evaluate(()=>window.approveRelay());
  await closeDay(pc,'2026-12-19','55.25');
  await count(pc,1);
  await pulse(phone);await count(phone,1);
@@ -107,4 +126,4 @@ try{
  assert.equal(dialogs.length,2);
  assert.ok(dialogs.every(x=>x.startsWith('Confirmar fechamento')));
 }finally{await browser.close();}
-console.log('Barraca: PC e celular se atualizam em ambos os sentidos, sem Restaurar; canal recebe só os totais após o Drive confirmar.');
+console.log('Barraca: PC e celular se atualizam em ambos os sentidos, sem Restaurar; '+(outboxMode?'fila durável recebe só totais sem segunda autenticação.':'canal recebe só os totais após o Drive confirmar.'));
