@@ -5,7 +5,7 @@
 const check=(v,m)=>{if(!v)throw Error(m)};
 function create({storage,key,readState,replaceState,validate,protocol,hash,getAccount,confirmAction,notify=()=>{},delay=12000,schedule=(fn,ms)=>setTimeout(fn,ms),cancel=id=>clearTimeout(id)}){
  check(storage&&key&&typeof readState==='function'&&typeof replaceState==='function'&&typeof validate==='function'&&protocol&&typeof getAccount==='function'&&typeof confirmAction==='function','Configuração incompleta.');
- const baseKey=key+'.cloudBase',pinKey=key+'.cloudAccount',backupKey=key+'.beforeRestore',prefKey=key+'.autoPreference';
+ const baseKey=key+'.cloudBase',pinKey=key+'.cloudAccount',backupKey=key+'.beforeRestore',receivedBackupKey=key+'.beforeAutoReceive',prefKey=key+'.autoPreference';
  let busy=false,auto=false,stale=false,timer=null,lastMessage='Aguardando conexão Google.';
  const status=(msg)=>{if(msg)lastMessage=msg;notify({msg:lastMessage,busy,auto,stale,connected:!!getAccount()&&!stale&&storage.getItem(pinKey)===getAccount()})};
  const current=()=>JSON.stringify(readState());
@@ -57,11 +57,42 @@ function create({storage,key,readState,replaceState,validate,protocol,hash,getAc
   catch(e){if(oldBase===null)storage.removeItem(baseKey);else storage.setItem(baseKey,oldBase);throw e}
   status('Versão restaurada; backup anterior preservado.');return r;
  })}
+ async function receive({isEmpty=()=>false,canReplace=()=>true}={}){return exclusive(async()=>{
+  const a=account(),raw=current(),oldBase=storage.getItem(baseKey),b=base();
+  const safe=()=>unchanged(raw,a)&&storage.getItem(baseKey)===oldBase&&wantsAuto();
+  if(!safe())return {state:'held'};
+  const remote=await protocol.head();
+  check(safe(),'Dados locais ou conexão mudaram durante a consulta.');
+  if(!remote){stop('Nenhuma versão no Drive. Os dados deste aparelho foram preservados.');return {state:'absent'}}
+  const localHash=await hash(raw),clean=!!b&&localHash===b.hash,matching=localHash===remote.hash,empty=isEmpty(raw);
+  check(safe(),'Dados locais ou conexão mudaram durante a consulta.');
+  if(b&&b.id===remote.id&&b.hash===remote.hash&&clean){
+   if(!auto){auto=true;status('Sincronização automática ativa.')}
+   return {state:'current'}
+  }
+  if(!clean&&!empty&&!matching){
+   if(b&&b.id===remote.id&&b.hash===remote.hash&&auto)return {state:'pending'};
+   stop('Dados locais diferentes. Nenhuma cópia foi substituída.');
+   return {state:'divergent'}
+  }
+  if((!matching&&!canReplace())||!safe())return {state:'held'};
+  const r=await protocol.prepareRestore({from:b});
+  validate(r.state);
+  check(r.base.id===remote.id&&r.base.hash===remote.hash&&safe(),'Uma versão mudou durante a consulta. Tentaremos novamente.');
+  if(matching){setBase(r.base,a);auto=true;status('Sincronização automática ativa.');return {state:'current'}}
+  if(!canReplace())return {state:'held'};
+  storage.setItem(receivedBackupKey,raw);
+  check(storage.getItem(receivedBackupKey)===raw&&safe(),'Cópia local não confirmada; atualização não aplicada.');
+  setBase(r.base,a);
+  try{await replaceState(r.state);check(current()===JSON.stringify(r.state)&&storage.getItem(key)===current(),'Recebimento não confirmado.')}
+  catch(e){if(oldBase===null)storage.removeItem(baseKey);else storage.setItem(baseKey,oldBase);throw e}
+  auto=true;status('Recebido de outro aparelho às '+new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'})+' (Brasília).');return {state:'received'};
+ })}
  function changed(){if(!auto||busy||stale)return;if(timer!==null)cancel(timer);timer=schedule(()=>{timer=null;send(true).catch(e=>stop(e.message))},delay);status('Alterações locais; envio pendente.')}
  function disable(){storage.setItem(prefKey,'off');stop('Envio automático desativado.')}
  function invalidate(){stale=true;stop('Outra aba alterou os dados. Recarregue antes de sincronizar.')}
  function wantsAuto(){return storage.getItem(prefKey)!=='off'}
- return {bind,send,restore,inspect,enable,disable,changed,invalidate,stop,wantsAuto,base,backup:()=>storage.getItem(backupKey),state:()=>({auto,busy,stale})};
+ return {bind,send,restore,receive,inspect,enable,disable,changed,invalidate,stop,wantsAuto,base,backup:()=>storage.getItem(backupKey)??storage.getItem(receivedBackupKey),state:()=>({auto,busy,stale})};
 }
 root.BarracaCloudSession={create};
 })(globalThis);

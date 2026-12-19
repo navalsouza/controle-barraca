@@ -1,4 +1,6 @@
-(()=>{'use strict';const D=globalThis.BarracaDiarias,B=globalThis.BarracaBusiness,$=id=>document.getElementById(id),key='barraca.pilot.real.v1';let model=B.empty(),s=model.labor,locked=false,persisted=null,session=null,auth=null,protocol=null,cloudBusy=false;
+(()=>{'use strict';const D=globalThis.BarracaDiarias,B=globalThis.BarracaBusiness,$=id=>document.getElementById(id),key='barraca.pilot.real.v1';let model=B.empty(),s=model.labor,locked=false,persisted=null,session=null,auth=null,protocol=null,cloudBusy=false,syncDraft=false;
+const emptySnapshot=JSON.stringify(model),resumePreference=key+'.cloudReconnect';
+document.addEventListener('input',event=>{if(event.target.matches('input,select,textarea')&&!['homeMonth','from','to'].includes(event.target.id))syncDraft=true;});
 function validateLocal(x){B.verify(x);if(!x.archive&&(x.sales.length||x.expenses.length||x.investments.length||x.labor.employees.length||x.labor.shifts.length||x.labor.payments.length))throw Error('Histórico obrigatório antes de novos registros.');return x}
 try{persisted=localStorage.getItem(key);if(persisted!==null){model=validateLocal(JSON.parse(persisted));s=model.labor;if(JSON.stringify(model)!==persisted)throw Error('Formato local não canônico; exporte para revisão.')}else{persisted=JSON.stringify(model);localStorage.setItem(key,persisted)}}catch(e){locked=true;$('msg').textContent='Dados locais não carregados: '+e.message}
 const now=new Date(),today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');for(const id of ['saleDate','expenseDate','investmentDate','rateDate','shiftDate','payDate','allocateDate','cutover','to'])$(id).value=today;$('from').value=today.slice(0,7)+'-01';
@@ -7,7 +9,7 @@ function displayDate(value){return typeof value==='string'?value.replace(/^(\d{4
 function displayMonth(value){return typeof value==='string'?value.replace(/^(\d{4})-(\d{2})$/,'$2/$1'):value}
 function displayDates(value){return String(value).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,'$3/$2/$1')}
 function message(t){$('msg').textContent=displayDates(t)}
-function persist(next){if(locked||localStorage.getItem(key)!==persisted)throw Error('Dados locais bloqueados ou alterados em outra aba.');validateLocal(next);const raw=JSON.stringify(next);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)throw Error('Salvamento não confirmado.');persisted=raw;model=next;s=model.labor;render()}
+function persist(next){if(locked||localStorage.getItem(key)!==persisted)throw Error('Dados locais bloqueados ou alterados em outra aba.');validateLocal(next);const raw=JSON.stringify(next);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)throw Error('Salvamento não confirmado.');persisted=raw;model=next;s=model.labor;syncDraft=false;render()}
 function operationBase(){
  if(globalThis.BarracaConfig?.reviewOnly!==false)throw Error('Operação em conferência; novos registros bloqueados.');
  if(locked||localStorage.getItem(key)!==persisted)throw Error('Dados locais bloqueados ou alterados em outra aba.');
@@ -67,7 +69,7 @@ $('saleSave').onclick=()=>withUi(async()=>{
 },'closingFeedback');bind('expenseSave',()=>business({type:'expense',id:uid(),date:val('expenseDate'),amount:number('expenseAmount'),category:val('expenseCategory'),description:val('expenseDescription')}));bind('investmentSave',()=>business({type:'investment',id:uid(),date:val('investmentDate'),amount:number('investmentAmount'),kind:val('investmentKind'),description:val('investmentDescription')}));bind('add',()=>run({type:'employee',id:uid(),name:val('name')}));bind('saveRate',()=>run({type:'rate',id:uid(),employeeId:val('rateEmployee'),from:val('rateDate'),rate:number('rate')}));bind('saveShift',()=>run({type:'shift',id:uid(),employeeId:val('shiftEmployee'),date:val('shiftDate'),extra:number('extra'),discount:number('discount')}));bind('pay',()=>{if(!val('payShift')&&val('payKind')!=='advance')throw Error('Selecione uma jornada para o pagamento.');run({type:'payment',id:uid(),employeeId:val('payEmployee'),date:val('payDate'),shiftId:val('payShift')||null,amount:number('payAmount'),kind:val('payKind')})});$('payEmployee').onchange=refreshShifts;$('credit').onchange=refreshAllocate;bind('allocate',()=>run({type:'allocate',id:uid(),paymentId:val('credit'),shiftId:val('allocateShift'),date:val('allocateDate'),amount:number('allocateAmount')}));bind('report',renderReport);function download(raw,name){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 bind('export',()=>{const raw=localStorage.getItem(key);if(!raw)throw Error('Nenhuma cópia local disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-backup-local.json')});
 bind('exportArchiveBefore',()=>{const raw=localStorage.getItem(key+'.beforeArchiveUpdate');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-atualizacao-historico.json')});
-bind('exportBefore',()=>{const raw=localStorage.getItem(key+'.beforeRestore');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-restauracao.json')});
+bind('exportBefore',()=>{const raw=localStorage.getItem(key+'.beforeRestore')??localStorage.getItem(key+'.beforeAutoReceive');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-restauracao.json')});
 function fileJson(id){const f=$(id).files[0];if(!f)throw Error('Selecione um arquivo JSON.');if(f.size>5*1024*1024)throw Error('Arquivo grande demais.');return f.text().then(t=>JSON.parse(t.replace(/^\uFEFF/,'').trim()))}
 async function withUi(fn,feedbackId=null){
  const feedback=(value,kind)=>{if(!feedbackId)return;const el=$(feedbackId);el.textContent=displayDates(value);el.dataset.state=kind;};
@@ -108,14 +110,14 @@ function refreshCloud(info){
  const connected=!!auth?.getAccount()&&localStorage.getItem(key+'.cloudAccount')===auth.getAccount()&&!locked&&navigator.onLine!==false;
  const active=connected&&!!session?.state().auto;const busy=cloudBusy||!!session?.state().busy||!!auth?.status().busy;
  for(const id of ['googleHome','googleSettings']){const e=$(id);e.textContent=connected?'Conectado ao Google':'Conectar ao Google';e.className='secondary '+(connected?'statusOn':'statusOff');e.disabled=!auth||!window.google?.accounts?.oauth2||busy||locked||navigator.onLine===false;}
- $('cloudAuto').className='secondary '+(active?'statusOn':'statusOff');$('cloudAuto').textContent=active?'Envio automático ativo':'Ativar envio automático';
+ $('cloudAuto').className='secondary '+(active?'statusOn':'statusOff');$('cloudAuto').textContent=active?'Sincronização automática ativa':'Ativar sincronização automática';
  for(const id of ['cloudSend','cloudRestore','cloudHistory','cloudAuto'])$(id).disabled=!connected||busy;
  $('cloudSend').disabled=$('cloudSend').disabled||!model.archive;
  $('cloudAuto').disabled=$('cloudAuto').disabled||!model.archive;
  $('cloudDisconnect').disabled=!auth?.getToken()||busy;
  if(globalThis.BarracaConfig?.reviewOnly===true){$('cloudAuto').disabled=true;$('cloudRestore').disabled=$('cloudRestore').disabled||!!model.archive&&!session?.base();}
  if(info?.msg)$('cloudStatus').textContent=info.msg;
- $('operationStatus').textContent=globalThis.BarracaConfig?.reviewOnly!==false?'Modo conferência.':!model.archive?'Restaure ou importe o histórico antes de registrar.':active?'Envio automático ativo. Cada registro será conferido com a versão do Drive antes de salvar.':'Para registrar, conecte ao Google e ative o envio automático após conferir a versão local.';
+ $('operationStatus').textContent=globalThis.BarracaConfig?.reviewOnly!==false?'Modo conferência.':!model.archive?'Restaure ou importe o histórico antes de registrar.':active?'Sincronização automática ativa. Os registros são conferidos com o Drive antes de salvar.':'Para registrar, conecte ao Google e ative o envio automático após conferir a versão local.';
 }
 let siaIdentity=null,siaDaily=null,siaUiReady=false;
 function queueSiaDaily(){if(siaDaily&&!locked&&model.archive)siaDaily.remember(model);}
@@ -150,24 +152,47 @@ function initCloud(){
   const remote=BarracaDrive.create({getToken:()=>auth.getToken(),getAccount:()=>auth.getAccount()});
   protocol=BarracaSync.create({remote,hash,validate:x=>{validateLocal(x);if(!x.archive)throw Error('Backup remoto sem histórico.');return x}});
   session=BarracaCloudSession.create({storage:localStorage,key,readState:()=>model,replaceState:persist,validate:validateLocal,protocol,hash,getAccount:()=>auth.getAccount(),confirmAction:async t=>confirm(t),notify:refreshCloud});
-  const connect=()=>withUi(async()=>{session.stop();try{await auth.connect({identify:remote.identify,approve:async a=>{const pin=localStorage.getItem(key+'.cloudAccount');if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');return !!pin||confirm('Vincular a conta '+a.email+'?')}});await session.bind();await protocol.head();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto()&&model.archive)await session.enable();else $('cloudStatus').textContent=globalThis.BarracaConfig?.reviewOnly===true?'Conectado. Envie uma cópia manual ou recupere em aparelho sem histórico; novos registros bloqueados.':'Conectado. Envie ou restaure a versão atual antes de editar em outro aparelho.'}catch(e){auth.disconnect();session.stop();throw e}});
-  for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>auth.getAccount()?showAction('settingsAction'):connect();
+  async function connect(quiet=false){
+   session.stop();
+   try{
+    await auth.connect({quiet,identify:remote.identify,approve:async a=>{
+     const pin=localStorage.getItem(key+'.cloudAccount');
+     if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');
+     return !!pin||(!quiet&&confirm('Vincular a conta '+a.email+'?'));
+    }});
+    await session.bind();
+    if(!quiet)localStorage.setItem(resumePreference,'on');
+    if(cfg.reviewOnly!==true&&session.wantsAuto())await receiveCloud(true);
+    else $('cloudStatus').textContent='Conta conectada. A sincronização automática está desativada.';
+   }catch(e){session.stop();if(quiet)$('cloudStatus').textContent='Conecte ao Google se a sessão não puder ser retomada automaticamente.';else throw e}
+   finally{refreshCloud()}
+  }
+  for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>auth.getAccount()?showAction('settingsAction'):withUi(()=>connect());
   $('cloudSend').onclick=()=>withUi(async()=>{if(!model.archive)throw Error('Importe o histórico primeiro.');await session.send();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
   $('cloudRestore').onclick=()=>withUi(async()=>{await session.restore({requireClean:!!model.archive});if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
   $('cloudHistory').onclick=()=>withUi(async()=>{await session.inspect()});
   $('cloudAuto').onclick=()=>withUi(async()=>{if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Envio automático bloqueado na conferência.');if(session.state().auto)session.disable();else await session.enable()});
-  $('cloudDisconnect').onclick=()=>{session.stop('Conexão encerrada.');auth.disconnect();siaIdentity=null;siaDaily?.reset();refreshCloud()};
+  $('cloudDisconnect').onclick=()=>{localStorage.setItem(resumePreference,'off');session.stop('Conexão encerrada.');auth.disconnect();siaIdentity=null;siaDaily?.reset();refreshCloud()};
   $('cloudStatus').textContent='Carregando autorização Google...';
   const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;
-  script.onload=()=>{$('cloudStatus').textContent='Conecte a conta Google para sincronizar.';refreshCloud();initSiaDaily()};
+  script.onload=()=>{$('cloudStatus').textContent='Conecte a conta Google para sincronizar.';refreshCloud();initSiaDaily();if(!locked&&navigator.onLine!==false&&localStorage.getItem(key+'.cloudAccount')&&localStorage.getItem(resumePreference)!=='off')void connect(true)};
   script.onerror=()=>{$('cloudStatus').textContent='Não foi possível carregar a autorização Google. Recarregue a página.';refreshCloud()};
   document.head.append(script);
   setInterval(()=>{if(!auth.getAccount()&&session.state().auto)session.stop('Autorização expirada. Reconecte ao Google.');refreshCloud()},10000);
  }catch(e){auth=null;session=null;protocol=null;$('cloudStatus').textContent=e.message}refreshCloud();
 }
-setInterval(()=>{if(auth?.getAccount()&&model.archive&&!locked&&!cloudBusy&&!session?.state().busy&&navigator.onLine!==false)session.inspect().catch(e=>{$('cloudStatus').textContent='Conferência: '+e.message})},60000);
+async function receiveCloud(initial=false){
+ if(globalThis.BarracaConfig?.reviewOnly!==false||!auth?.getAccount()||!session?.wantsAuto()||locked||(!initial&&cloudBusy)||session.state().busy||navigator.onLine===false||document.hidden)return;
+ try{
+  const result=await session.receive({isEmpty:raw=>raw===emptySnapshot,canReplace:()=>!syncDraft});
+  if((result.state==='received'||result.state==='current')&&model.archive&&globalThis.BarracaConfig.siaDailyEnabled===true)queueSiaDaily();
+ }catch(e){$('cloudStatus').textContent='Sincronização protegida: '+e.message;refreshCloud()}
+}
+setInterval(()=>void receiveCloud(),60000);
 window.addEventListener('storage',e=>{if(e.key===null||e.key===key||e.key===key+'.cloudBase'||e.key===key+'.cloudAccount'){locked=true;session?.invalidate();message('Outra aba alterou os dados. Recarregue antes de continuar.');refreshCloud()}});
-window.addEventListener('offline',()=>{session?.stop('Sem internet. Dados locais preservados.');refreshCloud()});window.addEventListener('online',()=>refreshCloud());
+window.addEventListener('offline',()=>{session?.stop('Sem internet. Dados locais preservados.');refreshCloud()});
+window.addEventListener('online',()=>{refreshCloud();void receiveCloud()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void receiveCloud()});
 
 function bounds(m){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('Mês inválido.');const [y,n]=m.split('-').map(Number),last=new Date(Date.UTC(y,n,0)).getUTCDate();return [m+'-01',m+'-'+String(last).padStart(2,'0')]}
 function make(tag,t,cls){const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}
