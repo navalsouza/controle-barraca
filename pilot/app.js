@@ -22,7 +22,7 @@ async function saveOperation(next,onSaved=()=>{}){
  const again=operationBase();
  if(before!==persisted||again.id!==base.id||again.hash!==base.hash)throw Error('A versão local ou remota mudou. Confira antes de registrar.');
  persist(next);onSaved();
- try{await session.send(true);return 'Registro salvo e sincronizado com o Drive.';}
+ try{await session.send(true);if(globalThis.BarracaConfig?.siaDailyEnabled===true)queueSiaDaily();return 'Registro salvo e sincronizado com o Drive.';}
  catch(e){return 'Registro salvo no aparelho, mas envio não confirmado. Não repita o lançamento. Confira a sincronização: '+e.message;}
 }
 function business(c){return withUi(async()=>{operationBase();const result=await saveOperation(B.apply(model,c));message(result);return result;},'operationFeedback')}
@@ -117,6 +117,31 @@ function refreshCloud(info){
  if(info?.msg)$('cloudStatus').textContent=info.msg;
  $('operationStatus').textContent=globalThis.BarracaConfig?.reviewOnly!==false?'Modo conferência.':!model.archive?'Restaure ou importe o histórico antes de registrar.':active?'Envio automático ativo. Cada registro será conferido com a versão do Drive antes de salvar.':'Para registrar, conecte ao Google e ative o envio automático após conferir a versão local.';
 }
+let siaIdentity=null,siaDaily=null,siaUiReady=false;
+function queueSiaDaily(){if(siaDaily&&!locked&&model.archive)siaDaily.remember(model);}
+function initSiaDaily(){
+ if(siaUiReady||globalThis.BarracaConfig?.siaDailyEnabled!==true||!window.google?.accounts?.id||!globalThis.BarracaSiaDaily)return;
+ const id=google.accounts.id,box=$('siaDailySignIn'),status=$('siaDailyStatus');
+ if(!box||!status)return;
+ siaUiReady=true;$('siaDailyPanel').hidden=false;
+ const paint=()=>{box.hidden=!!siaIdentity;if(!siaIdentity&&!box.firstChild)id.renderButton(box,{theme:'outline',size:'medium'});};
+ siaDaily=BarracaSiaDaily.publisher({getToken:()=>siaIdentity,notify:(message,expired)=>{
+  if(expired)siaIdentity=null;
+  status.textContent=message;paint();
+ }});
+ id.initialize({client_id:BarracaConfig.clientId,callback:async response=>{
+  if(!response?.credential)return;
+  siaIdentity=response.credential;siaDaily.reset();paint();
+  try{
+   const base=session?.base();
+   // A sign-in cannot publish a local-only or restored old backup.
+   if(base&&model.archive&&!locked&&await protocol.canAuto({state:model,base}))queueSiaDaily();
+   else status.textContent='O canal recebe os próximos registros assim que estiverem sincronizados com o Drive.';
+  }catch{status.textContent='Aguardando a próxima operação sincronizada com o Drive.';}
+ }});
+ status.textContent='A integração utiliza a mesma conta administrativa do Estoque.';paint();
+ setInterval(()=>{if(navigator.onLine!==false)void siaDaily.flush();},30000);
+}
 function initCloud(){
  const cfg=globalThis.BarracaConfig;if(!cfg?.clientId||!cfg?.origin){$('cloudStatus').textContent='Google Drive aguardando configuração da origem e do cliente OAuth. Dados permanecem locais.';refreshCloud();return}
  try{
@@ -131,10 +156,10 @@ function initCloud(){
   $('cloudRestore').onclick=()=>withUi(async()=>{await session.restore({requireClean:!!model.archive});if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
   $('cloudHistory').onclick=()=>withUi(async()=>{await session.inspect()});
   $('cloudAuto').onclick=()=>withUi(async()=>{if(globalThis.BarracaConfig?.reviewOnly===true)throw Error('Envio automático bloqueado na conferência.');if(session.state().auto)session.disable();else await session.enable()});
-  $('cloudDisconnect').onclick=()=>{session.stop('Conexão encerrada.');auth.disconnect();refreshCloud()};
+  $('cloudDisconnect').onclick=()=>{session.stop('Conexão encerrada.');auth.disconnect();siaIdentity=null;siaDaily?.reset();refreshCloud()};
   $('cloudStatus').textContent='Carregando autorização Google...';
   const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;
-  script.onload=()=>{$('cloudStatus').textContent='Conecte a conta Google para sincronizar.';refreshCloud()};
+  script.onload=()=>{$('cloudStatus').textContent='Conecte a conta Google para sincronizar.';refreshCloud();initSiaDaily()};
   script.onerror=()=>{$('cloudStatus').textContent='Não foi possível carregar a autorização Google. Recarregue a página.';refreshCloud()};
   document.head.append(script);
   setInterval(()=>{if(!auth.getAccount()&&session.state().auto)session.stop('Autorização expirada. Reconecte ao Google.');refreshCloud()},10000);
