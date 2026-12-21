@@ -21,12 +21,13 @@ const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const root={id:'file0',mimeType:'application/json',name:'BARRACA-SNAPSHOT-REAL-ficticio.json',appProperties:{marker,parent:'root',hash:digest(initial),nonce:'ficticio'}};
 const drive=new Map([[root.id,{meta:root,payload:{...root.appProperties,state:initial}}]]), accepted=[],dialogs=[];
 const browser=await chromium.launch({executablePath:process.env.SIA_CHROME_PATH||undefined});
-async function device(width,local=null){
+async function device(width,local=null,startsOffline=false){
  const ctx=await browser.newContext({viewport:{width,height:850},serviceWorkers:'block'});
- await ctx.addInitScript(({key,local})=>{
+ await ctx.addInitScript(({key,local,startsOffline})=>{
+  window.mockOnline=!startsOffline;window.driveConnectAttempts=0;Object.defineProperty(navigator,'onLine',{get:()=>window.mockOnline});
   localStorage.setItem(key+'.cloudAccount','account-ficticio');
   if(local)localStorage.setItem(key,JSON.stringify(local));
- },{key,local});
+ },{key,local,startsOffline});
  const page=await ctx.newPage();
  page.setDefaultTimeout(10000);
  await page.clock.install({time:new Date('2026-12-19T14:00:00Z')});
@@ -41,7 +42,7 @@ async function device(width,local=null){
   if(u.origin==='https://accounts.google.com'&&u.pathname==='/gsi/client')return route.fulfill({contentType:'application/javascript',body:`
    let idCallback;
    window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken(args){
-     window.oauthPrompt=args.prompt;queueMicrotask(()=>callback({access_token:'drive-ficticio',expires_in:3600}));
+     window.oauthPrompt=args.prompt;window.driveConnectAttempts++;queueMicrotask(()=>callback({access_token:'drive-ficticio',expires_in:3600}));
    }})},id:{initialize:({callback})=>{idCallback=callback;window.approveRelay=()=>idCallback({credential:'id-ficticio'})},
    renderButton:node=>{const b=document.createElement('button');b.textContent='Conta SIA fictícia';node.append(b)}}}};`});
   const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,PUT,POST'};
@@ -137,5 +138,16 @@ try{
  await phone.locator('#homeEmployees .employeeCard strong').getByText('Pessoa Inativa').waitFor();
  const after=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
  assert.deepEqual({...after,labor:{...after.labor,employees:before.labor.employees}},before);
+ const wake=await device(1440,null,true);
+ assert.equal(await wake.evaluate(()=>driveConnectAttempts),0);
+ await wake.evaluate(()=>{window.mockOnline=true;window.dispatchEvent(new Event('online'));});
+ await wake.waitForFunction(([k,id])=>JSON.parse(localStorage.getItem(k+'.cloudBase')||'{}').id===id,[key,[...drive.keys()].at(-1)]);
+ assert.equal(await wake.evaluate(()=>driveConnectAttempts),1);
+ await wake.clock.fastForward(3700000);
+ await wake.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await wake.waitForFunction(()=>driveConnectAttempts===2);
+ await wake.waitForFunction(()=>document.querySelector('#googleHome').textContent.includes('Conectado'));
+ await wake.evaluate(()=>{localStorage.setItem('barraca.pilot.real.v1.cloudReconnect','off');window.dispatchEvent(new Event('focus'));});
+ assert.equal(await wake.evaluate(()=>driveConnectAttempts),2);
 }finally{await browser.close();}
 console.log('Barraca: PC e celular se atualizam em ambos os sentidos, sem Restaurar; canal recebe só os totais após o Drive confirmar.');

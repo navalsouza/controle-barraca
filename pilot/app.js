@@ -152,21 +152,32 @@ function initCloud(){
   const remote=BarracaDrive.create({getToken:()=>auth.getToken(),getAccount:()=>auth.getAccount()});
   protocol=BarracaSync.create({remote,hash,validate:x=>{validateLocal(x);if(!x.archive)throw Error('Backup remoto sem histórico.');return x}});
   session=BarracaCloudSession.create({storage:localStorage,key,readState:()=>model,replaceState:persist,validate:validateLocal,protocol,hash,getAccount:()=>auth.getAccount(),confirmAction:async t=>confirm(t),notify:refreshCloud});
+  let linking=false,quietTried=false;
   async function connect(quiet=false){
-   session.stop();
+   if(linking||locked||session.state().busy||navigator.onLine===false)return;
+   linking=true;quietTried=true;session.stop();
    try{
     await auth.connect({quiet,identify:remote.identify,approve:async a=>{
      const pin=localStorage.getItem(key+'.cloudAccount');
      if(pin&&pin!==a.id)throw Error('Conta diferente da vinculada.');
      return !!pin||(!quiet&&confirm('Vincular a conta '+a.email+'?'));
     }});
-    await session.bind();
+    await session.bind();quietTried=false;
     if(!quiet)localStorage.setItem(resumePreference,'on');
     if(cfg.reviewOnly!==true&&session.wantsAuto())await receiveCloud(true);
     else $('cloudStatus').textContent='Conta conectada. A sincronização automática está desativada.';
    }catch(e){session.stop();if(quiet)$('cloudStatus').textContent='Conecte ao Google se a sessão não puder ser retomada automaticamente.';else throw e}
-   finally{refreshCloud()}
+   finally{linking=false;refreshCloud()}
   }
+  function resumeDrive(){
+   if(document.hidden||locked||linking||cloudBusy||session.state().busy||navigator.onLine===false)return;
+   if(auth.getAccount()){void receiveCloud();return;}
+   if(!quietTried&&window.google?.accounts?.oauth2&&localStorage.getItem(key+'.cloudAccount')&&localStorage.getItem(resumePreference)!=='off')void connect(true);
+  }
+  window.addEventListener('focus',resumeDrive);
+  window.addEventListener('pageshow',resumeDrive);
+  window.addEventListener('online',resumeDrive);
+  document.addEventListener('visibilitychange',resumeDrive);
   for(const id of ['googleHome','googleSettings'])$(id).onclick=()=>auth.getAccount()?showAction('settingsAction'):withUi(()=>connect());
   $('cloudSend').onclick=()=>withUi(async()=>{if(!model.archive)throw Error('Importe o histórico primeiro.');await session.send();if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
   $('cloudRestore').onclick=()=>withUi(async()=>{await session.restore({requireClean:!!model.archive});if(globalThis.BarracaConfig?.reviewOnly!==true&&session.wantsAuto())await session.enable()});
@@ -175,7 +186,7 @@ function initCloud(){
   $('cloudDisconnect').onclick=()=>{localStorage.setItem(resumePreference,'off');session.stop('Conexão encerrada.');auth.disconnect();siaIdentity=null;siaDaily?.reset();refreshCloud()};
   $('cloudStatus').textContent='Carregando autorização Google...';
   const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;
-  script.onload=()=>{$('cloudStatus').textContent='Conecte a conta Google para sincronizar.';refreshCloud();initSiaDaily();if(!locked&&navigator.onLine!==false&&localStorage.getItem(key+'.cloudAccount')&&localStorage.getItem(resumePreference)!=='off')void connect(true)};
+  script.onload=()=>{$('cloudStatus').textContent='Conecte a conta Google para sincronizar.';refreshCloud();initSiaDaily();resumeDrive()};
   script.onerror=()=>{$('cloudStatus').textContent='Não foi possível carregar a autorização Google. Recarregue a página.';refreshCloud()};
   document.head.append(script);
   setInterval(()=>{if(!auth.getAccount()&&session.state().auto)session.stop('Autorização expirada. Reconecte ao Google.');refreshCloud()},10000);
@@ -191,8 +202,7 @@ async function receiveCloud(initial=false){
 setInterval(()=>void receiveCloud(),60000);
 window.addEventListener('storage',e=>{if(e.key===null||e.key===key||e.key===key+'.cloudBase'||e.key===key+'.cloudAccount'){locked=true;session?.invalidate();message('Outra aba alterou os dados. Recarregue antes de continuar.');refreshCloud()}});
 window.addEventListener('offline',()=>{session?.stop('Sem internet. Dados locais preservados.');refreshCloud()});
-window.addEventListener('online',()=>{refreshCloud();void receiveCloud()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void receiveCloud()});
+window.addEventListener('online',refreshCloud.bind(null,undefined));
 
 function bounds(m){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('Mês inválido.');const [y,n]=m.split('-').map(Number),last=new Date(Date.UTC(y,n,0)).getUTCDate();return [m+'-01',m+'-'+String(last).padStart(2,'0')]}
 function make(tag,t,cls){const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}
