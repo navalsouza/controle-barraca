@@ -9,16 +9,18 @@ assert.equal(new Set(ids).size,ids.length);
 for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'Controle ausente: '+id);
 const targets=[...html.matchAll(/data-open-action="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(targets.length,9);assert.equal(new Set(targets).size,9);
-for(const id of targets)assert.match(html,new RegExp('<section id="'+id+'"><details class="actionDetails">'));
+for(const id of targets.filter(id=>id!=='saleAction'))assert.match(html,new RegExp('<section id="'+id+'"><details class="actionDetails">'));
+assert.match(html,/<dialog id="saleAction" aria-labelledby="closingChatTitle"/);
+assert.match(html,/id="closingChatOpen"[^>]*aria-haspopup="dialog"/);
 assert.match(html,/<details id="barracaActions">/);
 assert.equal([...html.matchAll(/<details\b/g)].length,[...html.matchAll(/<\/details>/g)].length);
 assert.match(config,/reviewOnly:false/);
 const code=js.match(/function showAction\(id\)\{[^\n]+\}/)?.[0];
 assert.ok(code);
 const calls=[],sections=new Map(targets.map(id=>[id,{detail:{open:false},querySelector(){return this.detail},scrollIntoView(){calls.push(id)}}]));
-const menu={open:true};const ctx={$:id=>id==='barracaActions'?menu:sections.get(id)};
+const menu={open:true};const ctx={$:id=>id==='barracaActions'?menu:sections.get(id),openClosingChat(){menu.open=false;calls.push('saleAction')}};
 vm.runInNewContext(code,ctx);
-for(const id of targets){menu.open=true;ctx.showAction(id);assert.equal(sections.get(id).detail.open,true);assert.equal(menu.open,false);}
+for(const id of targets){menu.open=true;ctx.showAction(id);if(id!=='saleAction')assert.equal(sections.get(id).detail.open,true);assert.equal(menu.open,false);}
 assert.deepEqual(calls,targets);ctx.showAction('unknown');assert.deepEqual(calls,targets);
 console.log('Menu SIA: nove destinos, controles preservados e liberação condicionada à sincronização.');
 
