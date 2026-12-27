@@ -114,6 +114,29 @@ async function closeDay(page,date,amount,withDetails=false){
 try{
  const [pc,phone]=await Promise.all([device(1440),device(390)]);
  await Promise.all([count(pc,0),count(phone,0)]);
+
+ // Ações are the only menu for the forms. No duplicated accordion cards on the dashboard.
+ for(const page of [pc,phone]){
+  const before=await page.evaluate(k=>localStorage.getItem(k),key);
+  assert.equal(await page.locator('#actionView').isVisible(),false);
+  assert.equal(await page.locator('.actionForm:visible').count(),0);
+  assert.equal(await page.locator('.actionDetails').count(),0);
+  const actions=await page.locator('[data-open-action]').evaluateAll(buttons=>buttons.map(b=>b.dataset.openAction).filter(id=>id!=='saleAction'));
+  await page.locator('#barracaActions > summary').click();
+  for(const id of actions){
+   await page.locator('[data-open-action='+id+']').click();
+   assert.equal(await page.locator('#'+id).isVisible(),true);
+   assert.equal(await page.locator('.actionForm:visible').count(),1);
+   assert.equal(await page.locator('#barracaActions').evaluate(x=>x.open),false);
+   assert.equal(await page.locator('#homeKpis').isVisible(),true);
+   await page.locator('#actionBack').click();
+   assert.equal(await page.locator('#actionView').isVisible(),false);
+   assert.equal(await page.locator('#barracaActions').evaluate(x=>x.open),true);
+  }
+  await page.locator('#barracaActions > summary').click();
+  assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),before);
+  if(process.env.BARRACA_SCREENSHOT_DIR)await page.screenshot({path:process.env.BARRACA_SCREENSHOT_DIR+'/'+(page===pc?'pc':'phone')+'-inicio.png',fullPage:true});
+ }
  await pc.waitForFunction(()=>window.oauthPrompt==='none');
  await pc.evaluate(()=>window.approveRelay());
  await closeDay(pc,'2026-12-19','55.25',true);
