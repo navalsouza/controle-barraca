@@ -15,3 +15,24 @@ const r=D.report(s,'2026-01-01','2026-01-31');assert(s.shifts[0].rate===10000&&s
 let rejected=0;for(const c of [{type:'shift',id:'x',employeeId:'b',date:'2026-01-02'},{type:'shift',id:'y',employeeId:'a',date:'2026-01-08'},{type:'payment',id:'z',employeeId:'a',date:'2026-01-08',shiftId:'s1',amount:1}])try{D.apply(s,c)}catch{rejected++}
 assert(rejected===3,'Bloqueios');return {ok:true,checks:['três funcionários','reajuste histórico','diária individual','extras/descontos','pagamento parcial','adiantamento separado','inativação','duplicidade','excesso de pagamento','competência versus caixa']};
 })());
+
+// Profile editing keeps IDs and historical amounts, and rejects used-rate alteration atomically.
+{
+ const D=globalThis.BarracaDiarias,assert=require('node:assert/strict');
+ const create=D.apply(D.empty(),{type:'employeeProfile',id:'f1',name:' Fictício ',newRate:{id:'r1',from:'2026-12-01',rate:3000}});
+ assert.equal(create.employees[0].name,'Fictício');
+ const worked=D.apply(create,{type:'shift',id:'s1',employeeId:'f1',date:'2026-12-02'});
+ const paid=D.apply(worked,{type:'payment',id:'p1',employeeId:'f1',date:'2026-12-02',shiftId:'s1',amount:1000});
+ const changed=D.apply(paid,{type:'employeeProfile',employeeId:'f1',name:'Nome corrigido',newRate:{id:'r2',from:'2026-12-03',rate:3500}});
+ assert.deepEqual(changed.employees,[{id:'f1',name:'Nome corrigido',active:true}]);
+ assert.deepEqual(changed.shifts,paid.shifts);assert.deepEqual(changed.payments,paid.payments);assert.deepEqual(changed.rates[0],paid.rates[0]);
+ assert.equal(D.apply(changed,{type:'shift',id:'s2',employeeId:'f1',date:'2026-12-03'}).shifts[1].rate,3500);
+ assert.throws(()=>D.apply(changed,{type:'employeeProfile',employeeId:'f1',name:'Outro nome',newRate:{id:'r3',from:'2026-12-01',rate:9999}}),/jornada/);
+ assert.equal(changed.employees[0].name,'Nome corrigido');
+ const corrected=D.apply(changed,{type:'employeeProfile',employeeId:'f1',name:'Nome corrigido',newRate:{id:'r3',from:'2026-12-03',rate:3600}});
+ assert.equal(corrected.rates[1].id,'r2');assert.equal(corrected.rates[1].rate,3600);
+ const inactive=D.apply(corrected,{type:'status',employeeId:'f1',active:false});
+ assert.throws(()=>D.apply(inactive,{type:'employeeProfile',employeeId:'f1',name:'Outro nome',newRate:{id:'r4',from:'2026-12-04',rate:3000}}),/Reative/);
+ assert.equal(D.apply(inactive,{type:'employeeProfile',employeeId:'f1',name:'Nome inativo'}).employees[0].active,false);
+ console.log('Perfil: cadastro e diária atômicos, nome/ID, histórico preservado, reajuste futuro e correção de diária sem jornada.');
+}

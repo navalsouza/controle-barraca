@@ -42,7 +42,7 @@ function render(){
  $('archiveImport').textContent=model.archive?'Conferir e atualizar histórico':'Conferir e importar histórico';
  $('exportArchiveBefore').hidden=!localStorage.getItem(key+'.beforeArchiveUpdate');
  $('historyRows').replaceChildren();for(const [m,r] of Object.entries(model.archive?.byMonth||{}).sort((a,b)=>b[0].localeCompare(a[0])))row('historyRows',[displayMonth(m),String(r.days),money(r.sales),money(r.labor),money(r.expense),money(r.result)]);
- $('businessRows').replaceChildren();const kinds={contribution:'Aporte',withdrawal:'Retirada de capital',asset:'Compra de ativo'};const entries=[...model.sales.map(x=>({...x,type:'Venda',description:x.note||'Fechamento'})),...model.expenses.map(x=>({...x,type:'Despesa — '+x.category})),...model.investments.map(x=>({...x,type:kinds[x.kind]}))].sort((a,b)=>b.date.localeCompare(a.date));for(const x of entries)row('businessRows',[displayDate(x.date),x.type,x.description,money(x.amount)]);for(const id of ['rateEmployee','shiftEmployee','payEmployee'])options(id,s.employees.filter(x=>id==='payEmployee'||x.active).map(x=>[x.id,x.name]));refreshShifts();refreshCredits();$('payments').replaceChildren();for(const p of s.payments)row('payments',[displayDate(p.date),emp(p.employeeId),p.kind==='advance'?'Adiantamento':'Pagamento',money(p.amount),money(D.creditBalance(s,p))]);$('employees').replaceChildren();for(const e of s.employees){const b=document.createElement('button');b.className='secondary';b.textContent=e.active?'Inativar':'Reativar';b.onclick=()=>run({type:'status',employeeId:e.id,active:!e.active});row('employees',[e.name,e.active?'Ativo':'Inativo',b])}$('shifts').replaceChildren();for(const x of [...s.shifts].sort((a,b)=>b.date.localeCompare(a.date)))row('shifts',[displayDate(x.date),emp(x.employeeId),money(x.rate),money(x.extra),money(x.discount),money(balance(x))]);renderReport();renderHome();closingEmployees()}
+ $('businessRows').replaceChildren();const kinds={contribution:'Aporte',withdrawal:'Retirada de capital',asset:'Compra de ativo'};const entries=[...model.sales.map(x=>({...x,type:'Venda',description:x.note||'Fechamento'})),...model.expenses.map(x=>({...x,type:'Despesa — '+x.category})),...model.investments.map(x=>({...x,type:kinds[x.kind]}))].sort((a,b)=>b.date.localeCompare(a.date));for(const x of entries)row('businessRows',[displayDate(x.date),x.type,x.description,money(x.amount)]);for(const id of ['rateEmployee','shiftEmployee','payEmployee'])options(id,s.employees.filter(x=>id==='payEmployee'||x.active).map(x=>[x.id,x.name]));refreshShifts();refreshCredits();$('payments').replaceChildren();for(const p of s.payments)row('payments',[displayDate(p.date),emp(p.employeeId),p.kind==='advance'?'Adiantamento':'Pagamento',money(p.amount),money(D.creditBalance(s,p))]);$('employees').replaceChildren();for(const e of s.employees){const b=document.createElement('button');b.className='secondary';b.textContent=e.active?'Inativar':'Reativar';b.onclick=()=>run({type:'status',employeeId:e.id,active:!e.active});const actions=make('div',undefined,'employeeTableActions'),edit=make('button','Editar','secondary');edit.type='button';edit.onclick=()=>openEmployeeEditor(e.id);actions.append(edit,b);row('employees',[e.name,e.active?'Ativo':'Inativo',actions])}$('shifts').replaceChildren();for(const x of [...s.shifts].sort((a,b)=>b.date.localeCompare(a.date)))row('shifts',[displayDate(x.date),emp(x.employeeId),money(x.rate),money(x.extra),money(x.discount),money(balance(x))]);renderReport();renderHome();closingEmployees()}
 function bind(id,f){$(id).onclick=()=>{try{f()}catch(e){message(e.message)}}}
 let closingEmployeeDay=null;
 function closingEmployees(){
@@ -69,7 +69,7 @@ $('saleSave').onclick=()=>withUi(async()=>{
  if(!confirm('Confirmar fechamento de '+displayDate(val('saleDate'))+'?\nVendas: '+money(r.sales)+'\nFuncionários: '+money(r.laborAccrued)+'\nDespesas: '+money(r.operatingExpense)+'\nResultado sem CMV: '+money(r.operatingResult)+'\nPresenças novas: '+shifts.length+' · Despesas novas: '+expenses.length+'\nPagamentos de funcionários não serão registrados automaticamente.'))return;
  const result=await saveOperation(draft.state,()=>{for(const id of ['saleAmount','saleNote','closingExpenseAmount','closingExpenseCategory','closingExpenseDescription'])$(id).value='';closingEmployees()});
  message(result);return result;
-},'closingFeedback');bind('expenseSave',()=>business({type:'expense',id:uid(),date:val('expenseDate'),amount:number('expenseAmount'),category:val('expenseCategory'),description:val('expenseDescription')}));bind('investmentSave',()=>business({type:'investment',id:uid(),date:val('investmentDate'),amount:number('investmentAmount'),kind:val('investmentKind'),description:val('investmentDescription')}));bind('add',()=>run({type:'employee',id:uid(),name:val('name')}));bind('saveRate',()=>run({type:'rate',id:uid(),employeeId:val('rateEmployee'),from:val('rateDate'),rate:number('rate')}));bind('saveShift',()=>run({type:'shift',id:uid(),employeeId:val('shiftEmployee'),date:val('shiftDate'),extra:number('extra'),discount:number('discount')}));bind('pay',()=>{if(!val('payShift')&&val('payKind')!=='advance')throw Error('Selecione uma jornada para o pagamento.');run({type:'payment',id:uid(),employeeId:val('payEmployee'),date:val('payDate'),shiftId:val('payShift')||null,amount:number('payAmount'),kind:val('payKind')})});$('payEmployee').onchange=refreshShifts;$('credit').onchange=refreshAllocate;bind('allocate',()=>run({type:'allocate',id:uid(),paymentId:val('credit'),shiftId:val('allocateShift'),date:val('allocateDate'),amount:number('allocateAmount')}));bind('report',renderReport);function download(raw,name){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+},'closingFeedback');bind('expenseSave',()=>business({type:'expense',id:uid(),date:val('expenseDate'),amount:number('expenseAmount'),category:val('expenseCategory'),description:val('expenseDescription')}));bind('investmentSave',()=>business({type:'investment',id:uid(),date:val('investmentDate'),amount:number('investmentAmount'),kind:val('investmentKind'),description:val('investmentDescription')}));bind('saveRate',()=>run({type:'rate',id:uid(),employeeId:val('rateEmployee'),from:val('rateDate'),rate:number('rate')}));bind('saveShift',()=>run({type:'shift',id:uid(),employeeId:val('shiftEmployee'),date:val('shiftDate'),extra:number('extra'),discount:number('discount')}));bind('pay',()=>{if(!val('payShift')&&val('payKind')!=='advance')throw Error('Selecione uma jornada para o pagamento.');run({type:'payment',id:uid(),employeeId:val('payEmployee'),date:val('payDate'),shiftId:val('payShift')||null,amount:number('payAmount'),kind:val('payKind')})});$('payEmployee').onchange=refreshShifts;$('credit').onchange=refreshAllocate;bind('allocate',()=>run({type:'allocate',id:uid(),paymentId:val('credit'),shiftId:val('allocateShift'),date:val('allocateDate'),amount:number('allocateAmount')}));bind('report',renderReport);function download(raw,name){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 bind('export',()=>{const raw=localStorage.getItem(key);if(!raw)throw Error('Nenhuma cópia local disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-backup-local.json')});
 bind('exportArchiveBefore',()=>{const raw=localStorage.getItem(key+'.beforeArchiveUpdate');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-atualizacao-historico.json')});
 bind('exportBefore',()=>{const raw=localStorage.getItem(key+'.beforeRestore')??localStorage.getItem(key+'.beforeAutoReceive');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-restauracao.json')});
@@ -215,13 +215,56 @@ function renderHome(){
  const [from,to]=bounds($('homeMonth').value||today.slice(0,7)),r=B.report(model,from,to),k=$('homeKpis');k.replaceChildren();
  for(const [label,value] of [['Faturamento',r.legacyDays+r.newDays?money(r.sales):'Sem lançamentos'],['Funcionários',money(r.laborAccrued)],['Despesas',money(r.operatingExpense)],['Resultado da Barraca',r.legacyDays+r.newDays?money(r.operatingResult):'Não apurado']]){const c=make('div',label,'kpi');c.append(make('strong',value));k.append(c)}
  $('homeCoverage').textContent=(r.legacyDays+r.newDays)+' dia(s) com vendas registradas. Resultado sem CMV; consulte a Central Financeira para consolidação.';
- const e=$('homeEmployees'),activeEmployees=s.employees.filter(emp=>emp.active);e.replaceChildren();for(const emp of activeEmployees){const summary=r.labor.employees.find(x=>x.employeeId===emp.id),rate=s.rates.filter(x=>x.employeeId===emp.id&&x.from<=to).sort((a,b)=>b.from.localeCompare(a.from))[0];const c=make('article',undefined,'employeeCard');c.append(make('strong',emp.name),make('small','Ativo · '+(rate?'Diária '+money(rate.rate):'Diária não definida')));const g=make('div',undefined,'employeeStats');for(const [l,v] of [['Dias',String(summary.days)],['Pago',money(summary.paid)],['Em aberto',money(summary.outstanding)]]){const a=make('div',l);a.append(make('b',v));g.append(a)}c.append(g);e.append(c)}if(!activeEmployees.length)e.append(make('p','Nenhum funcionário ativo.'));
+ const e=$('homeEmployees'),activeEmployees=s.employees.filter(emp=>emp.active);e.replaceChildren();for(const emp of activeEmployees){const summary=r.labor.employees.find(x=>x.employeeId===emp.id),rate=s.rates.filter(x=>x.employeeId===emp.id&&x.from<=to).sort((a,b)=>b.from.localeCompare(a.from))[0];const c=make('article',undefined,'employeeCard');c.append(make('strong',emp.name),make('small','Ativo · '+(rate?'Diária '+money(rate.rate):'Diária não definida')));const g=make('div',undefined,'employeeStats');for(const [l,v] of [['Dias',String(summary.days)],['Pago',money(summary.paid)],['Em aberto',money(summary.outstanding)]]){const a=make('div',l);a.append(make('b',v));g.append(a)}const edit=make('button','Editar','secondary employeeEditButton');edit.type='button';edit.setAttribute('aria-label','Editar '+emp.name);edit.onclick=()=>openEmployeeEditor(emp.id);c.append(g,edit);e.append(c)}if(!activeEmployees.length)e.append(make('p','Nenhum funcionário ativo.'));
  const entries=allSales();$('recentSales').replaceChildren();for(const x of entries.slice(0,3))$('recentSales').append(saleCard(x));if(!entries.length)$('recentSales').append(make('p','Nenhum lançamento registrado.'));
  $('dailyHistory').replaceChildren();const filtered=entries.filter(x=>x.date>=from&&x.date<=to);for(const x of filtered)$('dailyHistory').append(saleCard(x));if(!filtered.length)$('dailyHistory').append(make('p','Nenhum lançamento no mês selecionado.'));
 }
 function changeMonth(delta){const [y,m]=$('homeMonth').value.split('-').map(Number),d=new Date(Date.UTC(y,m-1+delta,1));$('homeMonth').value=d.toISOString().slice(0,7);renderHome()}
 $('homeMonth').value=today.slice(0,7);$('homeMonth').onchange=renderHome;$('prevMonth').onclick=()=>changeMonth(-1);$('nextMonth').onclick=()=>changeMonth(1);
 $('showHistory').onclick=()=>{const e=$('dailyHistory');e.hidden=!e.hidden;$('showHistory').textContent=e.hidden?'Ver mais lançamentos':'Fechar histórico'};
+let editingEmployee=null,employeeEditorBase=null;
+function openEmployeeEditor(employeeId=null){
+ const e=employeeId?s.employees.find(x=>x.id===employeeId):null;
+ if(employeeId&&!e)return;
+ const editor=$('employeeEditor');if(editor.open)return;
+ editingEmployee=employeeId;employeeEditorBase=persisted;
+ $('employeeEditorTitle').textContent=e?'Editar funcionário':'Novo funcionário';
+ $('employeeEditorName').value=e?.name||'';
+ $('employeeEditorRate').value='';$('employeeEditorFrom').value=today;
+ $('employeeEditorRateLabel').firstChild.textContent=e?'Nova diária (R$)':'Diária (R$)';
+ const current=e&&s.rates.filter(r=>r.employeeId===e.id&&r.from<=today).sort((a,b)=>b.from.localeCompare(a.from))[0];
+ $('employeeEditorCurrentRate').textContent=e?(current?'Diária atual: '+money(current.rate)+' · desde '+displayDate(current.from):'Diária ainda não definida'):'';
+ $('employeeEditorRateFields').hidden=!!e&&!e.active;
+ $('employeeEditorHint').textContent=e&&!e.active?'Funcionário inativo. Reative-o para configurar uma nova diária.':'Uma nova diária não altera jornadas nem pagamentos já registrados.';
+ $('employeeEditorFeedback').textContent='';$('employeeEditorFeedback').removeAttribute('data-state');
+ $('employeeEditorSave').disabled=false;
+ editor.showModal();$('employeeEditorName').focus();
+}
+$('employeeNewHome').onclick=()=>openEmployeeEditor();
+$('employeeNewManage').onclick=()=>openEmployeeEditor();
+$('employeeEditorClose').onclick=()=>{$('employeeEditor').close()};
+$('employeeEditorSave').onclick=()=>withUi(async()=>{
+ operationBase();
+ if(employeeEditorBase!==persisted)throw Error('Os dados mudaram. Feche esta edição e reabra para conferir a versão atual.');
+ const e=editingEmployee?s.employees.find(x=>x.id===editingEmployee):null;
+ if(editingEmployee&&!e)throw Error('Funcionário não encontrado.');
+ const command={type:'employeeProfile',id:uid(),employeeId:editingEmployee,name:val('employeeEditorName')};
+ if(! $('employeeEditorRateFields').hidden&&val('employeeEditorRate')!==''){
+  const from=val('employeeEditorFrom');
+  if(from<model.cutover)throw Error('A vigência deve ser posterior à transição.');
+  command.newRate={id:uid(),from,rate:number('employeeEditorRate')};
+ }
+ const next=B.apply(model,{type:'labor',command});
+ if(JSON.stringify(next)===persisted)return 'Nenhuma alteração necessária.';
+ $('employeeEditorSave').disabled=true;
+ try{
+  const result=await saveOperation(next);
+  const t=(e?'Funcionário atualizado. ':'Funcionário cadastrado. ')+result;
+  const panel=$('employeePanelFeedback');panel.textContent=t;panel.dataset.state=result.includes('envio não confirmado')?'notice':'success';
+  const operation=$('operationFeedback');operation.textContent=t;operation.dataset.state=panel.dataset.state;
+  message(t);$('employeeEditor').close();return t;
+ }finally{$('employeeEditorSave').disabled=false;}
+},'employeeEditorFeedback');
 function openClosingChat(){const chat=$('saleAction');$('barracaActions').open=false;if(!chat.open){chat.showModal();$('closingChatOpen').setAttribute('aria-expanded','true');$('closingChatClose').focus();}}
 $('closingChatOpen').onclick=openClosingChat;
 $('closingChatClose').onclick=()=>$('saleAction').close();

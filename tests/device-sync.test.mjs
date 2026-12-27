@@ -160,6 +160,34 @@ try{
  await phone.locator('#homeEmployees .employeeCard strong').getByText('Pessoa Inativa').waitFor();
  const after=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
  assert.deepEqual({...after,labor:{...after.labor,employees:before.labor.employees}},before);
+ // Edit a profile directly in the employee card; preserve all prior shifts and payments.
+ await pc.getByRole('button',{name:'Editar Pessoa Inativa',exact:true}).click();
+ await pc.locator('#employeeEditorName').fill('Pessoa Renomeada');
+ await pc.locator('#employeeEditorRate').fill('45.00');
+ await pc.locator('#employeeEditorFrom').fill('2026-12-19');
+ await pc.locator('#employeeEditorSave').click();
+ await pc.locator('#employeePanelFeedback').getByText(/Funcionário atualizado.*sincronizado/).waitFor();
+ await pc.locator('#employeeEditor').waitFor({state:'hidden'});
+ await pulse(phone);await phone.locator('#homeEmployees .employeeCard strong').getByText('Pessoa Renomeada').waitFor();
+ let edited=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
+ assert.equal(edited.labor.employees.find(x=>x.id==='inativo').name,'Pessoa Renomeada');
+ assert.deepEqual(edited.labor.shifts,after.labor.shifts);assert.deepEqual(edited.labor.payments,after.labor.payments);
+ assert.deepEqual(edited.labor.rates.slice(0,after.labor.rates.length),after.labor.rates);
+ assert.equal(edited.labor.rates.at(-1).rate,4500);
+ // New employee and starting rate are saved together, visible on both devices and in the closing.
+ await phone.locator('#employeeNewHome').click();
+ await phone.locator('#employeeEditorName').fill('Nova Pessoa');
+ await phone.locator('#employeeEditorRate').fill('50.00');
+ await phone.locator('#employeeEditorFrom').fill('2026-12-19');
+ await phone.locator('#employeeEditorSave').click();
+ await phone.locator('#employeePanelFeedback').getByText(/Funcionário cadastrado.*sincronizado/).waitFor();
+ await pulse(pc);await pc.locator('#homeEmployees .employeeCard strong').getByText('Nova Pessoa').waitFor();
+ const saved=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key)),added=saved.labor.employees.find(x=>x.name==='Nova Pessoa');
+ assert.ok(added);assert.equal(saved.labor.rates.find(x=>x.employeeId===added.id).rate,5000);
+ await pc.locator('#closingChatOpen').click();
+ await pc.locator('#closingEmployees label').filter({hasText:'Nova Pessoa'}).waitFor();
+ assert.equal(await pc.locator('#closingEmployees input[value="'+added.id+'"]').isDisabled(),false);
+ await pc.locator('#closingChatClose').click();
  const wake=await device(1440,null,true);
  assert.equal(await wake.evaluate(()=>driveConnectAttempts),0);
  await wake.evaluate(()=>{window.mockOnline=true;window.dispatchEvent(new Event('online'));});
