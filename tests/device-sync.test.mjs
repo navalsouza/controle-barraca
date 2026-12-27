@@ -121,6 +121,8 @@ try{
   assert.equal(await page.locator('#actionView').isVisible(),false);
   assert.equal(await page.locator('.actionForm:visible').count(),0);
   assert.equal(await page.locator('.actionDetails').count(),0);
+  assert.equal(await page.locator('#homeEmployees').isVisible(),false);
+  assert.equal(await page.locator('#historyRows').isVisible(),false);
   const actions=await page.locator('[data-open-action]').evaluateAll(buttons=>buttons.map(b=>b.dataset.openAction).filter(id=>id!=='saleAction'));
   await page.locator('#barracaActions > summary').click();
   for(const id of actions){
@@ -129,6 +131,8 @@ try{
    assert.equal(await page.locator('.actionForm:visible').count(),1);
    assert.equal(await page.locator('#barracaActions').evaluate(x=>x.open),false);
    assert.equal(await page.locator('#homeKpis').isVisible(),true);
+   if(id==='employeeSection'){assert.equal(await page.locator('#homeEmployees').isVisible(),true);assert.match(await page.locator('#employeeMonth').innerText(),/12\/2026/);}
+   if(id==='archiveAction'){assert.equal(await page.locator('#archiveImport').isVisible(),true);assert.equal(await page.locator('#historyRows').isVisible(),true);assert.match(await page.locator('#historyRows').innerText(),/11\/2026/);}
    await page.locator('#actionBack').click();
    assert.equal(await page.locator('#actionView').isVisible(),false);
    assert.equal(await page.locator('#barracaActions').evaluate(x=>x.open),true);
@@ -164,6 +168,8 @@ try{
  for(const page of [pc,phone]){
   assert.deepEqual(await page.locator('#homeEmployees .employeeCard strong').allTextContents(),['Pessoa Ativa']);
   assert.match(await page.locator('#homeKpis').innerText(),/70,00/);
+  await page.locator('#barracaActions > summary').click();
+  await page.locator('[data-open-action=employeeSection]').click();
   await page.locator('#employeeJump').click();
   await page.locator('#employees tr').filter({hasText:'Pessoa Inativa'}).getByRole('button',{name:'Reativar'}).waitFor();
   assert.match(await page.locator('#shifts').textContent(),/Pessoa Inativa/);
