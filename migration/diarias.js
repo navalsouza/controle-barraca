@@ -35,6 +35,25 @@ function apply(state,command){
  const getEmployee=x=>{const e=s.employees.find(e=>e.id===x);check(e,'Funcionário não encontrado.');return e};
  switch(c.type){
  case 'employee':s.employees.push({id:id(c.id),name:name(c.name),active:true});break;
+ // One profile save is atomic and keeps the employee identifier and every recorded shift/payment.
+ case 'employeeProfile':{
+  const e=c.employeeId?getEmployee(c.employeeId):{id:id(c.id),name:name(c.name),active:true};
+  e.name=name(c.name);
+  if(!c.employeeId)s.employees.push(e);
+  if(c.newRate!==undefined){
+   check(e.active,'Reative o funcionário antes de alterar a diária.');
+   const from=date(c.newRate.from),rate=cents(c.newRate.rate);
+   const old=s.rates.find(r=>r.employeeId===e.id&&r.from===from);
+   if(old){
+    if(old.rate!==rate){
+     const next=s.rates.filter(r=>r.employeeId===e.id&&r.from>from).sort((a,b)=>a.from.localeCompare(b.from))[0];
+     check(!s.shifts.some(j=>j.employeeId===e.id&&(j.rateId===old.id||(j.date>=from&&(!next||j.date<next.from)))),'Já existe jornada com esta diária. Escolha outra data de vigência.');
+     old.rate=rate;
+    }
+   }else{s.rates.push({id:id(c.newRate.id),employeeId:e.id,from,rate});}
+  }
+  break;
+ }
  case 'status':{const e=getEmployee(c.employeeId);check(typeof c.active==='boolean','Situação inválida.');e.active=c.active;break;}
  case 'rate':{const e=getEmployee(c.employeeId);check(e.active,'Funcionário inativo.');s.rates.push({id:id(c.id),employeeId:e.id,from:date(c.from),rate:cents(c.rate)});break;}
  case 'shift':{const e=getEmployee(c.employeeId);check(e.active,'Funcionário inativo.');date(c.date);const rate=s.rates.filter(x=>x.employeeId===e.id&&x.from<=c.date).sort((a,b)=>b.from.localeCompare(a.from))[0];check(rate,'Cadastre uma diária válida para esta data.');s.shifts.push({id:id(c.id),employeeId:e.id,date:c.date,rate:rate.rate,rateId:rate.id,extra:cents(c.extra??0),discount:cents(c.discount??0),note:String(c.note??'').slice(0,500)});break;}
