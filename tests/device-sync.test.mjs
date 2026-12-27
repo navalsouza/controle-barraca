@@ -117,6 +117,13 @@ try{
 
  // Ações are the only menu for the forms. No duplicated accordion cards on the dashboard.
  for(const page of [pc,phone]){
+  const launch=page.locator('#closingChatOpen'),icon=launch.locator('svg'),area=await launch.boundingBox();
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'chatSymbolAlive');
+  assert.equal(await icon.evaluate(el=>{const a=el.getAnimations()[0];a.pause();a.currentTime=950;return getComputedStyle(el).transform!=='none'&&getComputedStyle(el).transform!=='matrix(1, 0, 0, 1, 0, 0)'}),true);
+  assert.deepEqual(await launch.boundingBox(),area);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
   const before=await page.evaluate(k=>localStorage.getItem(k),key);
   assert.equal(await page.locator('#actionView').isVisible(),false);
   assert.equal(await page.locator('.actionForm:visible').count(),0);
