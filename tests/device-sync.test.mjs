@@ -138,6 +138,24 @@ try{
   await page.mouse.move(2,2);await page.mouse.up();
   assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'chatSymbolAlive');
   assert.deepEqual(await launch.boundingBox(),touchArea);
+
+  // Routine details are hidden by default and available through the three contextual help buttons.
+  assert.equal(await page.locator('#operationStatus').isVisible(),false);
+  for(const [id,content] of [['syncHelp',/Sincronização automática ativa.*planilha histórica original/s],['monthlyHelp',/dia\(s\) com vendas registradas.*CMV/s],['resultHelp',/Despesas operacionais.*Compras e consumo de estoque/s]]){
+   const button=page.locator('#'+id),panel=page.locator('#'+await button.getAttribute('aria-controls'));
+   assert.equal(await panel.isVisible(),false);
+   assert.equal(await button.getAttribute('aria-expanded'),'false');
+   await button.click();
+   assert.equal(await panel.isVisible(),true);
+   assert.equal(await button.getAttribute('aria-expanded'),'true');
+   assert.match(await panel.innerText(),content);
+   if(id==='monthlyHelp')assert.equal(await page.locator('#homeCoverage').isVisible(),true);
+   await button.click();
+   assert.equal(await panel.isVisible(),false);
+   assert.equal(await button.getAttribute('aria-expanded'),'false');
+  }
+  assert.match(await page.locator('#homeKpis').innerText(),/sem CMV/);
+  assert.match(await page.locator('#businessKpis').innerText(),/sem CMV/);
   const before=await page.evaluate(k=>localStorage.getItem(k),key);
   assert.equal(await page.locator('#actionView').isVisible(),false);
   assert.equal(await page.locator('.actionForm:visible').count(),0);
@@ -240,8 +258,12 @@ try{
  await pc.locator('#closingChatClose').click();
  const wake=await device(1440,null,true);
  assert.equal(await wake.evaluate(()=>driveConnectAttempts),0);
+ assert.equal(await wake.locator('#operationStatus').isVisible(),true);
+ assert.match(await wake.locator('#operationStatus').innerText(),/Sem internet/);
+ assert.equal(await wake.locator('#syncHelpPanel').isVisible(),false);
  await wake.evaluate(()=>{window.mockOnline=true;window.dispatchEvent(new Event('online'));});
  await wake.waitForFunction(([k,id])=>JSON.parse(localStorage.getItem(k+'.cloudBase')||'{}').id===id,[key,[...drive.keys()].at(-1)]);
+ await wake.locator('#operationStatus').waitFor({state:'hidden'});
  assert.equal(await wake.evaluate(()=>driveConnectAttempts),1);
  await wake.clock.fastForward(3700000);
  await wake.evaluate(()=>window.dispatchEvent(new Event('focus')));
