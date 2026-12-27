@@ -269,7 +269,23 @@ function openClosingChat(){const chat=$('saleAction');$('barracaActions').open=f
 $('closingChatOpen').onclick=openClosingChat;
 $('closingChatClose').onclick=()=>$('saleAction').close();
 $('saleAction').addEventListener('close',()=>{$('closingChatOpen').setAttribute('aria-expanded','false');$('closingChatOpen').focus({preventScroll:true});});
-function showAction(id){if(id==='saleAction'){openClosingChat();return;}const section=$(id);if(!section)return;const detail=section.querySelector('.actionDetails');if(detail)detail.open=true;$('barracaActions').open=false;section.scrollIntoView({block:'start'})}
+function showAction(id){
+ if(id==='saleAction'){openClosingChat();return;}
+ const section=$(id),view=$('actionView'),menu=$('barracaActions');
+ if(!section||!section.classList.contains('actionForm'))return;
+ for(const form of view.querySelectorAll('.actionForm'))form.hidden=form!==section;
+ view.hidden=false;menu.open=false;
+ menu.scrollIntoView({block:'start'});
+ section.querySelector('h2').focus({preventScroll:true});
+}
+function closeAction(){
+ const view=$('actionView'),menu=$('barracaActions');
+ for(const form of view.querySelectorAll('.actionForm'))form.hidden=true;
+ view.hidden=true;menu.open=true;
+ menu.scrollIntoView({block:'start'});
+ menu.querySelector('summary').focus({preventScroll:true});
+}
+$('actionBack').onclick=closeAction;
 $('employeeJump').onclick=()=>showAction('employeeSection');
 for(const button of document.querySelectorAll('[data-open-action]'))button.onclick=()=>showAction(button.dataset.openAction);
 
