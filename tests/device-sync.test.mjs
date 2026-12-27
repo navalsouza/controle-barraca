@@ -11,6 +11,7 @@ let initial=B.apply(B.empty(),{type:'archive',tables,cutover:'2026-11-06',accept
 for(const command of [
  {type:'employee',id:'ativo',name:'Pessoa Ativa'},
  {type:'employee',id:'inativo',name:'Pessoa Inativa'},
+ {type:'rate',id:'diaria-ativo',employeeId:'ativo',from:'2026-12-01',rate:3000},
  {type:'rate',id:'diaria',employeeId:'inativo',from:'2026-12-01',rate:4000},
  {type:'shift',id:'jornada',employeeId:'inativo',date:'2026-12-10'},
  {type:'payment',id:'pagamento',employeeId:'inativo',date:'2026-12-10',shiftId:'jornada',amount:1000},
@@ -81,24 +82,45 @@ async function device(width,local=null,startsOffline=false){
 }
 const count=(page,n)=>page.waitForFunction(([k,n])=>JSON.parse(localStorage.getItem(k)).sales.length===n&&JSON.parse(localStorage.getItem(k+'.cloudBase')||'{}').id==='file'+n,[key,n]);
 const pulse=async page=>{await page.bringToFront();await page.clock.fastForward(60001);};
-async function closeDay(page,date,amount){
- await page.locator("#barracaActions > summary").click();
- await page.locator('[data-open-action=saleAction]').click();
+async function closeDay(page,date,amount,withDetails=false){
+ const chat=page.locator('#saleAction'),open=page.locator('#closingChatOpen');
+ const box=await open.boundingBox();assert.ok(box&&box.y>=0&&box.y+box.height<=850);
+ await open.click();await chat.waitFor({state:'visible'});
+ assert.equal(await open.getAttribute('aria-expanded'),'true');
  await page.locator('#saleDate').fill(date);
  await page.locator('#saleAmount').fill(amount);
+ if(withDetails){
+  await page.locator('#closingEmployees input[value=ativo]').check();
+  await page.locator('#saleNote').fill('Observação fictícia');
+  await page.locator('.closingExtra summary').click();
+  await page.locator('#closingExpenseCategory').fill('Material');
+  await page.locator('#closingExpenseDescription').fill('Despesa fictícia');
+  await page.locator('#closingExpenseAmount').fill('10.00');
+  await page.locator('#closingChatClose').click();assert.equal(await chat.isVisible(),false);
+  await page.locator('#barracaActions > summary').click();
+  await page.locator('[data-open-action=saleAction]').click();
+  assert.equal(await page.locator('#saleAmount').inputValue(),amount);
+  assert.equal(await page.locator('#closingEmployees input[value=ativo]').isChecked(),true);
+  assert.equal(await page.locator('#closingExpenseAmount').inputValue(),'10.00');
+ }
  await page.locator('#saleSave').click();
  await page.locator('#closingFeedback').filter({hasText:/salvo e sincronizado com o Drive/}).waitFor();
+ assert.equal(await page.locator('#saleAmount').inputValue(),'');
+ if(withDetails)assert.equal(await page.locator('#closingEmployees input[value=ativo]').isDisabled(),true);
+ await page.locator('#closingChatClose').click();
+ assert.equal(await chat.isVisible(),false);
+ await page.waitForFunction(()=>document.getElementById('closingChatOpen').getAttribute('aria-expanded')==='false');
 }
 try{
  const [pc,phone]=await Promise.all([device(1440),device(390)]);
  await Promise.all([count(pc,0),count(phone,0)]);
  await pc.waitForFunction(()=>window.oauthPrompt==='none');
  await pc.evaluate(()=>window.approveRelay());
- await closeDay(pc,'2026-12-19','55.25');
+ await closeDay(pc,'2026-12-19','55.25',true);
  await count(pc,1);
  await pulse(phone);await count(phone,1);
  assert.equal(drive.size,2);
- assert.ok(accepted.some(days=>days.some(d=>d.day==='2026-12-19'&&d.sales===5525)));
+ assert.ok(accepted.some(days=>days.some(d=>d.day==='2026-12-19'&&d.sales===5525&&d.labor===3000&&d.expenses===1000)));
  // A fresh launch receives the current version without clicking Restore.
  const pwa=await device(390);await count(pwa,1);
  await closeDay(phone,'2026-12-20','61.75');
@@ -118,7 +140,7 @@ try{
  // Only active cards on both device sizes; former staff remain manageable and payable.
  for(const page of [pc,phone]){
   assert.deepEqual(await page.locator('#homeEmployees .employeeCard strong').allTextContents(),['Pessoa Ativa']);
-  assert.match(await page.locator('#homeKpis').innerText(),/40,00/);
+  assert.match(await page.locator('#homeKpis').innerText(),/70,00/);
   await page.locator('#employeeJump').click();
   await page.locator('#employees tr').filter({hasText:'Pessoa Inativa'}).getByRole('button',{name:'Reativar'}).waitFor();
   assert.match(await page.locator('#shifts').textContent(),/Pessoa Inativa/);

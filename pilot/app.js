@@ -44,12 +44,15 @@ function render(){
  $('historyRows').replaceChildren();for(const [m,r] of Object.entries(model.archive?.byMonth||{}).sort((a,b)=>b[0].localeCompare(a[0])))row('historyRows',[displayMonth(m),String(r.days),money(r.sales),money(r.labor),money(r.expense),money(r.result)]);
  $('businessRows').replaceChildren();const kinds={contribution:'Aporte',withdrawal:'Retirada de capital',asset:'Compra de ativo'};const entries=[...model.sales.map(x=>({...x,type:'Venda',description:x.note||'Fechamento'})),...model.expenses.map(x=>({...x,type:'Despesa — '+x.category})),...model.investments.map(x=>({...x,type:kinds[x.kind]}))].sort((a,b)=>b.date.localeCompare(a.date));for(const x of entries)row('businessRows',[displayDate(x.date),x.type,x.description,money(x.amount)]);for(const id of ['rateEmployee','shiftEmployee','payEmployee'])options(id,s.employees.filter(x=>id==='payEmployee'||x.active).map(x=>[x.id,x.name]));refreshShifts();refreshCredits();$('payments').replaceChildren();for(const p of s.payments)row('payments',[displayDate(p.date),emp(p.employeeId),p.kind==='advance'?'Adiantamento':'Pagamento',money(p.amount),money(D.creditBalance(s,p))]);$('employees').replaceChildren();for(const e of s.employees){const b=document.createElement('button');b.className='secondary';b.textContent=e.active?'Inativar':'Reativar';b.onclick=()=>run({type:'status',employeeId:e.id,active:!e.active});row('employees',[e.name,e.active?'Ativo':'Inativo',b])}$('shifts').replaceChildren();for(const x of [...s.shifts].sort((a,b)=>b.date.localeCompare(a.date)))row('shifts',[displayDate(x.date),emp(x.employeeId),money(x.rate),money(x.extra),money(x.discount),money(balance(x))]);renderReport();renderHome();closingEmployees()}
 function bind(id,f){$(id).onclick=()=>{try{f()}catch(e){message(e.message)}}}
+let closingEmployeeDay=null;
 function closingEmployees(){
- const box=$('closingEmployees'),day=val('saleDate');box.replaceChildren();
+ const box=$('closingEmployees'),day=val('saleDate');
+ const selected=closingEmployeeDay===day?new Set([...box.querySelectorAll('input:checked:not(:disabled)')].map(x=>x.value)):new Set();
+ closingEmployeeDay=day;box.replaceChildren();
  for(const e of s.employees.filter(e=>e.active)){
   const already=s.shifts.find(x=>x.employeeId===e.id&&x.date===day);
   const rate=s.rates.filter(x=>x.employeeId===e.id&&x.from<=day).sort((a,b)=>b.from.localeCompare(a.from))[0];
-  const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=e.id;input.disabled=!!already||!rate;input.checked=!!already;
+  const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.value=e.id;input.disabled=!!already||!rate;input.checked=!!already||(!input.disabled&&selected.has(e.id));
   label.append(input,document.createTextNode(e.name+' — '+(already?'presença registrada':rate?money(rate.rate):'diária não definida')));box.append(label);
  }
  if(!box.children.length)box.textContent='Nenhum funcionário ativo cadastrado.';
@@ -219,7 +222,11 @@ function renderHome(){
 function changeMonth(delta){const [y,m]=$('homeMonth').value.split('-').map(Number),d=new Date(Date.UTC(y,m-1+delta,1));$('homeMonth').value=d.toISOString().slice(0,7);renderHome()}
 $('homeMonth').value=today.slice(0,7);$('homeMonth').onchange=renderHome;$('prevMonth').onclick=()=>changeMonth(-1);$('nextMonth').onclick=()=>changeMonth(1);
 $('showHistory').onclick=()=>{const e=$('dailyHistory');e.hidden=!e.hidden;$('showHistory').textContent=e.hidden?'Ver mais lançamentos':'Fechar histórico'};
-function showAction(id){const section=$(id);if(!section)return;const detail=section.querySelector('.actionDetails');if(detail)detail.open=true;$('barracaActions').open=false;section.scrollIntoView({block:'start'})}
+function openClosingChat(){const chat=$('saleAction');$('barracaActions').open=false;if(!chat.open){chat.showModal();$('closingChatOpen').setAttribute('aria-expanded','true');$('closingChatClose').focus();}}
+$('closingChatOpen').onclick=openClosingChat;
+$('closingChatClose').onclick=()=>$('saleAction').close();
+$('saleAction').addEventListener('close',()=>{$('closingChatOpen').setAttribute('aria-expanded','false');$('closingChatOpen').focus({preventScroll:true});});
+function showAction(id){if(id==='saleAction'){openClosingChat();return;}const section=$(id);if(!section)return;const detail=section.querySelector('.actionDetails');if(detail)detail.open=true;$('barracaActions').open=false;section.scrollIntoView({block:'start'})}
 $('employeeJump').onclick=()=>showAction('employeeSection');
 for(const button of document.querySelectorAll('[data-open-action]'))button.onclick=()=>showAction(button.dataset.openAction);
 
