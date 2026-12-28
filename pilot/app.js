@@ -214,7 +214,7 @@ window.addEventListener('online',refreshCloud.bind(null,undefined));
 function bounds(m){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m))throw Error('Mês inválido.');const [y,n]=m.split('-').map(Number),last=new Date(Date.UTC(y,n,0)).getUTCDate();return [m+'-01',m+'-'+String(last).padStart(2,'0')]}
 function make(tag,t,cls){const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}
 function allSales(){const old=(model.archive?.history||[]).map(x=>({...x,legacy:true}));const fresh=model.sales.map(x=>({id:x.id,date:x.date,sales:x.amount,labor:s.shifts.filter(j=>j.date===x.date).reduce((n,j)=>n+j.rate+j.extra-j.discount,0),expense:model.expenses.filter(e=>e.date===x.date).reduce((n,e)=>n+e.amount,0),note:x.note,legacy:false}));return old.concat(fresh).sort((a,b)=>b.date.localeCompare(a.date))}
-function saleCard(x){const d=make('details'),title=make('summary');title.append(make('span',displayDate(x.date)),make('span',money(x.sales)));d.append(title,make('p','Funcionários: '+money(x.labor)+' · Despesas: '+money(x.expense)),make('p','Resultado da Barraca: '+money(x.legacy?x.result:x.sales-x.labor-x.expense)),make('small',x.legacy?'Histórico preservado — somente leitura':'Novo lançamento'));if(x.legacy)d.append(make('p','Comissão histórica: '+money(x.commission)+' · Extra: '+money(x.extra)+' · Adiantamento: '+money(x.advance)+' · Saldo registrado: '+money(x.commissionBalance)));if(x.note)d.append(make('p',x.note));if(!x.legacy&&globalThis.BarracaConfig?.reviewOnly===false){const edit=make('button','Editar dia','secondary editDayButton');edit.type='button';edit.setAttribute('aria-label','Editar dia '+displayDate(x.date));edit.onclick=()=>openDayEditor(x.id);d.append(edit)}return d}
+function saleCard(x){const d=make('details'),title=make('summary');title.append(make('span',displayDate(x.date)),make('span',money(x.sales)));d.append(title,make('p','Funcionários: '+money(x.labor)+' · Despesas: '+money(x.expense)),make('p','Resultado da Barraca: '+money(x.legacy?x.result:x.sales-x.labor-x.expense)),make('small',x.legacy?'Histórico preservado — somente leitura':'Novo lançamento'));if(x.legacy)d.append(make('p','Comissão histórica: '+money(x.commission)+' · Extra: '+money(x.extra)+' · Adiantamento: '+money(x.advance)+' · Saldo registrado: '+money(x.commissionBalance)));if(x.note)d.append(make('p',x.note));if(!x.legacy&&globalThis.BarracaConfig?.reviewOnly===false){const edit=make('button','Editar dia','secondary editDayButton');edit.type='button';edit.setAttribute('aria-label','Editar dia '+displayDate(x.date));edit.onclick=()=>openDayEditor(x.id);const remove=make('button','Excluir dia','secondary dangerSecondary');remove.type='button';remove.setAttribute('aria-label','Excluir dia '+displayDate(x.date));remove.onclick=()=>openDeleteDay(x.id);const actions=make('div',undefined,'dayCardActions');actions.append(edit,remove);d.append(actions)}return d}
 function renderHome(){
  const [from,to]=bounds($('homeMonth').value||today.slice(0,7)),r=B.report(model,from,to),k=$('homeKpis');k.replaceChildren();
  for(const [label,value] of [['Faturamento',r.legacyDays+r.newDays?money(r.sales):'Sem lançamentos'],['Funcionários',money(r.laborAccrued)],['Despesas',money(r.operatingExpense)],['Resultado da Barraca (sem CMV)',r.legacyDays+r.newDays?money(r.operatingResult):'Não apurado']]){const c=make('div',label,'kpi');c.append(make('strong',value));k.append(c)}
@@ -227,6 +227,37 @@ function renderHome(){
 function changeMonth(delta){const [y,m]=$('homeMonth').value.split('-').map(Number),d=new Date(Date.UTC(y,m-1+delta,1));$('homeMonth').value=d.toISOString().slice(0,7);renderHome()}
 $('homeMonth').value=today.slice(0,7);$('homeMonth').onchange=renderHome;$('prevMonth').onclick=()=>changeMonth(-1);$('nextMonth').onclick=()=>changeMonth(1);
 $('showHistory').onclick=()=>{const e=$('dailyHistory');e.hidden=!e.hidden;$('showHistory').textContent=e.hidden?'Ver mais lançamentos':'Fechar histórico'};
+let deletingDay=null,deleteDayBase=null,deleteDayPrevDraft=false,deleteDaySaved=false,deleteDayBusy=false;
+function openDeleteDay(id){
+ const sale=model.sales.find(x=>x.id===id),editor=$('deleteDayEditor');if(!sale||editor.open||cloudBusy)return;
+ deletingDay=id;deleteDayBase=persisted;deleteDayPrevDraft=syncDraft;deleteDaySaved=false;syncDraft=true;
+ const shifts=s.shifts.filter(x=>x.date===sale.date),protectedShifts=shifts.filter(x=>s.payments.some(p=>p.shiftId===x.id)||(s.allocations||[]).some(a=>a.shiftId===x.id));
+ const expenses=model.expenses.filter(x=>x.date===sale.date),unpaid=shifts.length-protectedShifts.length;
+ $('deleteDaySummary').textContent='Fechamento de '+displayDate(sale.date)+' · Vendas: '+money(sale.amount);
+ $('deleteDayExpensesText').textContent='Excluir também '+expenses.length+' despesa(s) do dia ('+money(expenses.reduce((n,x)=>n+x.amount,0))+')';
+ $('deleteDayShiftsText').textContent='Excluir também '+unpaid+' presença(s) sem pagamento vinculado';
+ $('deleteDayProtected').textContent=protectedShifts.length?protectedShifts.length+' presença(s) com pagamento ou adiantamento vinculado serão preservadas.':'';
+ $('deleteDayExpenses').checked=false;$('deleteDayExpenses').disabled=!expenses.length;
+ $('deleteDayShifts').checked=false;$('deleteDayShifts').disabled=!unpaid;
+ $('deleteDayFeedback').textContent='';$('deleteDayFeedback').removeAttribute('data-state');
+ editor.showModal();$('deleteDayCancel').focus();
+}
+function cancelDeleteDay(){if(!deleteDayBusy)$('deleteDayEditor').close()}
+$('deleteDayClose').onclick=cancelDeleteDay;$('deleteDayCancel').onclick=cancelDeleteDay;
+$('deleteDayEditor').addEventListener('cancel',e=>{if(deleteDayBusy)e.preventDefault()});
+$('deleteDayEditor').addEventListener('close',()=>{if(!deleteDaySaved&&persisted===deleteDayBase)syncDraft=deleteDayPrevDraft;deletingDay=null});
+$('deleteDayConfirm').onclick=()=>withUi(async()=>{
+ operationBase();if(deleteDayBase!==persisted)throw Error('Os dados mudaram. Feche a exclusão e confira a versão atual.');
+ const sale=model.sales.find(x=>x.id===deletingDay);if(!sale)throw Error('Fechamento não encontrado.');
+ const draft=B.deleteDay(model,{id:sale.id,date:sale.date,removeExpenses:$('deleteDayExpenses').checked,removeUnpaidShifts:$('deleteDayShifts').checked});
+ deleteDayBusy=true;
+ const ids=['deleteDayConfirm','deleteDayClose','deleteDayCancel'];for(const id of ids)$(id).disabled=true;
+ const body=$('deleteDayEditor').querySelector('.employeeEditorBody');body.inert=true;
+ try{
+  const result=await saveOperation(draft.state,()=>{deleteDaySaved=true;deleteDayBase=persisted});
+  const t='Fechamento excluído. '+result;message(t);$('deleteDayEditor').close();return t;
+ }finally{deleteDayBusy=false;body.inert=false;for(const id of ids)$(id).disabled=false}
+},'deleteDayFeedback');
 let dayEditing=null,dayEditorBase=null,dayEditorPrevDraft=false,dayEditorSaved=false,dayEditorBusy=false;
 function dayInput(label,value,cls,type='number'){
  const l=make('label',label),input=make('input');input.className=cls;input.type=type;input.value=value;

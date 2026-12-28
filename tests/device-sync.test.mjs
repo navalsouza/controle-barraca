@@ -299,6 +299,38 @@ try{
  assert.equal(correctedAgain.expenses.filter(x=>x.date==='2026-12-19').length,1);
  assert.equal(correctedAgain.labor.shifts.some(x=>x.employeeId===added.id&&x.date==='2026-12-19'),false);
  assert.deepEqual(correctedAgain.labor.payments,original.labor.payments);
+ // The new delete action is available for app closings on both devices, not the imported archive.
+ for(const page of [pc,phone]){
+  const legacy=page.locator('#recentSales details').filter({hasText:'05/11/2026'});
+  assert.equal(await legacy.locator('button').count(),0);
+ }
+ const beforeDelete=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
+ const deleteCard=phone.locator('#recentSales details').filter({hasText:'19/12/2026'});
+ await deleteCard.locator('summary').click();await deleteCard.getByRole('button',{name:'Excluir dia 19/12/2026'}).click();
+ assert.equal(await phone.locator('#deleteDayExpenses').isChecked(),false);
+ assert.equal(await phone.locator('#deleteDayShifts').isChecked(),false);
+ await phone.locator('#deleteDayCancel').click();
+ assert.deepEqual(JSON.parse(await phone.evaluate(k=>localStorage.getItem(k),key)),beforeDelete);
+ await deleteCard.getByRole('button',{name:'Excluir dia 19/12/2026'}).click();
+ await phone.locator('#deleteDayExpenses').check();await phone.locator('#deleteDayShifts').check();
+ await phone.locator('#deleteDayConfirm').click();await phone.locator('#deleteDayEditor').waitFor({state:'hidden'});
+ await pulse(pc);await pc.waitForFunction(([k,id])=>JSON.parse(localStorage.getItem(k+'.cloudBase')||'{}').id===id,[key,[...drive.keys()].at(-1)]);
+ const deleted=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
+ assert.equal(deleted.sales.some(x=>x.date==='2026-12-19'),false);
+ assert.equal(deleted.expenses.some(x=>x.date==='2026-12-19'),false);
+ assert.equal(deleted.labor.shifts.some(x=>x.date==='2026-12-19'),false);
+ assert.deepEqual(deleted.labor.payments,beforeDelete.labor.payments);
+ assert.deepEqual(deleted.archive,beforeDelete.archive);
+ assert.deepEqual(deleted.voidedDays,['2026-12-19']);
+ await pc.waitForFunction(()=>document.querySelector('#recentSales').textContent.indexOf('19/12/2026')===-1);
+ assert.ok(accepted.some(days=>days.some(d=>d.day==='2026-12-19'&&d.sales===0&&d.labor===0&&d.expenses===0)));
+ // A new closing for the same date is possible and clears the cancellation marker.
+ await closeDay(pc,'2026-12-19','35.00');
+ await pulse(phone);await phone.waitForFunction(([k,id])=>JSON.parse(localStorage.getItem(k+'.cloudBase')||'{}').id===id,[key,[...drive.keys()].at(-1)]);
+ const replacement=JSON.parse(await phone.evaluate(k=>localStorage.getItem(k),key));
+ assert.equal(replacement.sales.filter(x=>x.date==='2026-12-19').length,1);
+ assert.equal(replacement.sales.find(x=>x.date==='2026-12-19').amount,3500);
+ assert.deepEqual(replacement.voidedDays,[]);
  const wake=await device(1440,null,true);
  assert.equal(await wake.evaluate(()=>driveConnectAttempts),0);
  assert.equal(await wake.locator('#operationStatus').isVisible(),true);
