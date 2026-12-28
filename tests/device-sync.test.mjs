@@ -32,7 +32,7 @@ async function device(width,local=null,startsOffline=false){
  const page=await ctx.newPage();
  page.setDefaultTimeout(10000);
  await page.clock.install({time:new Date('2026-12-19T14:00:00Z')});
- page.on('dialog',async x=>{dialogs.push(x.message());if(x.message().startsWith('Confirmar fechamento'))await x.accept();else await x.dismiss()});
+ page.on('dialog',async x=>{dialogs.push(x.message());if(x.message().startsWith('Confirmar fechamento')||x.message().startsWith('Confirmar correção'))await x.accept();else await x.dismiss()});
  await ctx.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url());
   if(u.origin===origin){
@@ -256,6 +256,49 @@ try{
  await pc.locator('#closingEmployees label').filter({hasText:'Nova Pessoa'}).waitFor();
  assert.equal(await pc.locator('#closingEmployees input[value="'+added.id+'"]').isDisabled(),false);
  await pc.locator('#closingChatClose').click();
+ // Correct an actual (fictitious) existing closing from the expanded card, not a second sale.
+ const original=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
+ const originalSale=original.sales.find(x=>x.date==='2026-12-19');
+ const originalExpense=original.expenses.find(x=>x.date==='2026-12-19');
+ const card=pc.locator('#recentSales details').filter({hasText:'19/12/2026'});
+ await card.locator('summary').click();await card.getByRole('button',{name:'Editar dia 19/12/2026'}).click();
+ assert.equal(await pc.locator('#dayEditorSales').inputValue(),'55.25');
+ await pc.locator('#dayEditorSales').fill('80.00');
+ await pc.locator('#dayEditorNote').fill('Correção fictícia');
+ await pc.locator('#dayEditorPeople .dayPresence[data-employee-id="'+added.id+'"] .editPresence').check();
+ await pc.locator('#dayEditorExpenses .editAmount').fill('13.00');
+ await pc.locator('#dayEditorAddExpense').click();
+ const extra=pc.locator('#dayEditorExpenses .dayExpense').last();
+ await extra.locator('.editCategory').fill('Outros');
+ await extra.locator('.editDescription').fill('Despesa adicional fictícia');
+ await extra.locator('.editAmount').fill('2.00');
+ await pc.locator('#dayEditorSave').click();
+ await pc.locator('#dayEditor').waitFor({state:'hidden'});
+ const lastId=[...drive.keys()].at(-1);
+ await pulse(phone);await phone.waitForFunction(([k,id])=>JSON.parse(localStorage.getItem(k+'.cloudBase')||'{}').id===id,[key,lastId]);
+ const corrected=JSON.parse(await phone.evaluate(k=>localStorage.getItem(k),key));
+ assert.equal(corrected.sales.length,original.sales.length);
+ assert.equal(corrected.sales.find(x=>x.date==='2026-12-19').id,originalSale.id);
+ assert.equal(corrected.sales.find(x=>x.date==='2026-12-19').amount,8000);
+ assert.equal(corrected.expenses.find(x=>x.id===originalExpense.id).amount,1300);
+ assert.deepEqual(corrected.labor.payments,original.labor.payments);assert.deepEqual(corrected.archive,original.archive);
+ assert.ok(corrected.labor.shifts.some(x=>x.employeeId===added.id&&x.date==='2026-12-19'));
+ assert.ok(accepted.some(days=>days.some(d=>d.day==='2026-12-19'&&d.sales===8000&&d.labor===8000&&d.expenses===1500)));
+ // Mobile can reopen and undo unlinked additions; cancelling an unsaved edit leaves data unchanged.
+ const phoneCard=phone.locator('#recentSales details').filter({hasText:'19/12/2026'});
+ await phoneCard.locator('summary').click();await phoneCard.getByRole('button',{name:'Editar dia 19/12/2026'}).click();
+ assert.equal(await phone.locator('#dayEditorSales').inputValue(),'80.00');
+ await phone.locator('#dayEditorSales').fill('999.00');await phone.locator('#dayEditorClose').click();
+ assert.equal(await phone.evaluate(k=>JSON.parse(localStorage.getItem(k)).sales.find(x=>x.date==='2026-12-19').amount,key),8000);
+ await phoneCard.getByRole('button',{name:'Editar dia 19/12/2026'}).click();
+ await phone.locator('#dayEditorPeople .dayPresence[data-employee-id="'+added.id+'"] .editPresence').uncheck();
+ await phone.locator('#dayEditorExpenses .dayExpense').last().getByRole('button',{name:'Remover despesa'}).click();
+ await phone.locator('#dayEditorSave').click();await phone.locator('#dayEditor').waitFor({state:'hidden'});
+ await pulse(pc);await pc.waitForFunction(([k,id])=>JSON.parse(localStorage.getItem(k+'.cloudBase')||'{}').id===id,[key,[...drive.keys()].at(-1)]);
+ const correctedAgain=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
+ assert.equal(correctedAgain.expenses.filter(x=>x.date==='2026-12-19').length,1);
+ assert.equal(correctedAgain.labor.shifts.some(x=>x.employeeId===added.id&&x.date==='2026-12-19'),false);
+ assert.deepEqual(correctedAgain.labor.payments,original.labor.payments);
  const wake=await device(1440,null,true);
  assert.equal(await wake.evaluate(()=>driveConnectAttempts),0);
  assert.equal(await wake.locator('#operationStatus').isVisible(),true);
