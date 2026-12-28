@@ -32,3 +32,37 @@ assert.throws(()=>B.editDay(state,{...base,date:'2026-11-05'}),/Somente fechamen
 assert.throws(()=>B.editDay(state,{...base,expenses:[{...base.expenses[0],amount:-1}]}),/Valor inválido/);
 assert.deepEqual(BarracaSiaDaily.snapshot(next.state,Date.parse('2026-12-19T15:00:00Z')).days.find(x=>x.day===day),{day,sales:25000,labor:11000,expenses:3000});
 console.log('Edição preserva o fechamento, pagamentos, arquivo e totais, protege jornadas pagas e mantém o estado original.');
+// Cancellation is explicit; by default it affects only revenue, never independent entries.
+const cancel={id:'sale',date:day,removeExpenses:false,removeUnpaidShifts:false};
+const onlySale=B.deleteDay(state,cancel);
+assert.equal(onlySale.state.sales.length,0);
+assert.deepEqual(onlySale.state.expenses,state.expenses);
+assert.deepEqual(onlySale.state.labor,state.labor);
+assert.deepEqual(onlySale.state.voidedDays,[day]);
+const onlyDay=BarracaSiaDaily.snapshot(onlySale.state,Date.parse('2026-12-19T15:00:00Z')).days.find(x=>x.day===day);
+assert.deepEqual(onlyDay,{day,sales:0,labor:10000,expenses:2000});
+assert.throws(()=>B.deleteDay(onlySale.state,cancel),/Somente fechamentos/);
+assert.throws(()=>B.deleteDay(state,{...cancel,date:'2026-11-05'}),/Somente fechamentos/);
+const all=B.deleteDay(state,{...cancel,removeExpenses:true,removeUnpaidShifts:true});
+assert.equal(all.removedExpenses,1);
+assert.equal(all.removedShifts,1);
+assert.equal(all.protectedShifts,1);
+assert.equal(all.state.labor.shifts[0].id,'sa');
+assert.deepEqual(all.state.labor.payments,state.labor.payments);
+assert.deepEqual(all.state.investments,state.investments);
+assert.deepEqual(all.state.archive,state.archive);
+assert.equal(JSON.stringify(state),original);
+assert.deepEqual(BarracaSiaDaily.snapshot(all.state,Date.parse('2026-12-19T15:00:00Z')).days.find(x=>x.day===day),{day,sales:0,labor:5000,expenses:0});
+const reopened=B.closeDay(all.state,{id:'replacement',date:day,amount:4500,note:'Novo dia',shifts:[],expenses:[]}).state;
+assert.deepEqual(reopened.voidedDays,[]);
+assert.equal(reopened.sales.length,1);
+assert.equal(reopened.sales[0].id,'replacement');
+assert.deepEqual(reopened.labor.payments,state.labor.payments);
+// Advance allocations protect the recipient's recorded shift, just like direct payments.
+let allocated=B.apply(state,{type:'labor',command:{type:'payment',id:'av',employeeId:'b',date:day,amount:1000,kind:'advance'}});
+allocated=B.apply(allocated,{type:'labor',command:{type:'allocate',id:'alloc',paymentId:'av',shiftId:'sb',date:day,amount:1000}});
+const protectedAll=B.deleteDay(allocated,{...cancel,removeExpenses:true,removeUnpaidShifts:true});
+assert.equal(protectedAll.removedShifts,0);
+assert.deepEqual(protectedAll.state.labor,allocated.labor);
+assert.throws(()=>B.verify({...all.state,voidedDays:['2026-11-05']}),/anterior à transição/);
+console.log('Exclusão segura: confirmação, lançamento removido, pagamentos e conciliações preservados, marcador SIA e novo fechamento sem duplicidade.');

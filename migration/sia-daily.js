@@ -10,6 +10,9 @@ function snapshot(model,time){
   return days.get(d);
  }
  for(const h of model.archive?.history||[]){const x=day(h.date);if(x)Object.assign(x,{sales:h.sales,labor:h.labor,expenses:h.expense});}
+ // A removed closing contributes zero sales but retains any real costs on that day.
+ // Keep the date explicit: the server rejects omission of an already observed day.
+ for(const d of model.voidedDays||[]){const x=day(d);if(x)x.sales=0;}
  for(const s of model.sales){const x=day(s.date);if(x)x.sales=s.amount;}
  for(const e of model.expenses){const x=day(e.date);if(x)x.expenses+=e.amount;}
  for(const s of model.labor.shifts){const x=day(s.date);if(x)x.labor+=s.rate+s.extra-s.discount;}

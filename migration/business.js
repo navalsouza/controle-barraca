@@ -14,6 +14,10 @@ function verify(s){
  if(s.archive!==null){check(s.archive?.schema==='barraca-legacy-v1','Histórico incompatível.');const rebuilt=root.BarracaLegacy.importArchive(s.archive.raw);check(JSON.stringify(rebuilt)===JSON.stringify(s.archive),'Histórico não confere com origem.');check(s.cutover&&(!rebuilt.lastDate||s.cutover>rebuilt.lastDate),'Data de transição inválida.');}
  if(s.cutover!==null)date(s.cutover);
  const after=d=>check(!s.cutover||d>=s.cutover,'Data anterior à transição. Consulte o histórico.');
+ if(s.voidedDays!==undefined){
+  check(Array.isArray(s.voidedDays)&&new Set(s.voidedDays).size===s.voidedDays.length,'Datas de exclusão inválidas.');
+  for(const d of s.voidedDays){date(d);check(s.cutover&&d>=s.cutover,'Exclusão anterior à transição.');}
+ }
  for(const k of ['sales','expenses','investments']){
   check(Array.isArray(s[k]),'Tabela inválida: '+k);
   check(new Set(s[k].map(x=>x.id)).size===s[k].length,'ID duplicado: '+k);
@@ -71,7 +75,7 @@ function apply(state,c){
   }
   s.archive=next;s.cutover=cutover;break;
  }
- case 'sale':s.sales.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),note:note(c.note)});break;
+ case 'sale':s.sales.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),note:note(c.note)});if(s.voidedDays)s.voidedDays=s.voidedDays.filter(d=>d!==c.date);break;
  case 'expense':s.expenses.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),category:label(c.category),description:label(c.description),note:note(c.note)});break;
  case 'investment':s.investments.push({id:id(c.id),date:date(c.date),amount:cents(c.amount),kind:c.kind,description:label(c.description),note:note(c.note)});break;
  case 'labor':s.labor=root.BarracaDiarias.apply(s.labor,c.command);break;
@@ -127,6 +131,27 @@ function editDay(state,c){
  }
  verify(next);return {state:next,report:report(next,day,day)};
 }
+// Exclude only the selected app closing; optional linked day entries are explicitly chosen.
+ // Drive versions are immutable; confirmed payments and allocated advances cannot be removed.
+function deleteDay(state,c){
+ verify(state);check(state.archive&&state.cutover,'Histórico obrigatório.');
+ const day=date(c.date),sale=state.sales.find(x=>x.id===c.id&&x.date===day);
+ check(sale&&day>=state.cutover,'Somente fechamentos novos podem ser excluídos.');
+ check(typeof c.removeExpenses==='boolean'&&typeof c.removeUnpaidShifts==='boolean','Escolha o que deseja excluir.');
+ const next=clone(state);
+ const linked=id=>state.labor.payments.some(p=>p.shiftId===id)||(state.labor.allocations||[]).some(a=>a.shiftId===id);
+ const shifts=state.labor.shifts.filter(x=>x.date===day);
+ const removable=shifts.filter(x=>!linked(x.id));
+ const expenses=state.expenses.filter(x=>x.date===day);
+ next.sales=next.sales.filter(x=>x.id!==sale.id);
+ if(c.removeExpenses)next.expenses=next.expenses.filter(x=>x.date!==day);
+ if(c.removeUnpaidShifts){const ids=new Set(removable.map(x=>x.id));next.labor.shifts=next.labor.shifts.filter(x=>!ids.has(x.id));}
+ // An explicit zero contribution stays in the SIA snapshot, so the relay does not
+ // interpret a deleted day as an incomplete source. No replacement sale is created.
+ next.voidedDays=[...new Set([...(next.voidedDays||[]),day])].sort();
+ verify(next);
+ return {state:next,removedExpenses:c.removeExpenses?expenses.length:0,removedShifts:c.removeUnpaidShifts?removable.length:0,protectedShifts:shifts.length-removable.length};
+}
 function report(s,from,to){
  verify(s);date(from);date(to);check(from<=to,'Período inválido.');
  const within=x=>x.date>=from&&x.date<=to;
@@ -145,5 +170,5 @@ function report(s,from,to){
  newNetCash:sales-expenses-labor.cashPaid+investments.contribution-investments.withdrawal-investments.asset,
  historicalCashAvailable:history.length===0,investments,labor,legacy:old};
 }
-root.BarracaBusiness={empty,verify,apply,report,closeDay,editDay,archiveChanges};
+root.BarracaBusiness={empty,verify,apply,report,closeDay,editDay,deleteDay,archiveChanges};
 })(globalThis);
