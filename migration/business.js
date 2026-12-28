@@ -91,6 +91,42 @@ function closeDay(state,c){
  for(const x of c.expenses){check(cents(x.amount)>0,'Despesa deve ser positiva.');next=apply(next,{type:'expense',id:x.id,date:day,amount:x.amount,category:x.category,description:x.description});}
  return {state:next,report:report(next,day,day)};
 }
+// Correct the existing day in one validated snapshot. Keep its identifier and date,
+ // preserve linked payments and prior immutable Drive versions, and never edit archived rows.
+function editDay(state,c){
+ verify(state);check(state.archive&&state.cutover,'Histórico obrigatório.');
+ const day=date(c.date),sale=state.sales.find(x=>x.id===c.id&&x.date===day);
+ check(sale&&day>=state.cutover,'Somente fechamentos novos podem ser editados.');
+ check(Array.isArray(c.shifts)&&c.shifts.length<=100&&Array.isArray(c.expenses)&&c.expenses.length<=100,'Correção inválida.');
+ check(new Set(c.shifts.map(x=>x.employeeId)).size===c.shifts.length,'Funcionário repetido.');
+ check(new Set(c.expenses.map(x=>x.id)).size===c.expenses.length,'Despesa repetida.');
+ let next=clone(state);
+ const target=next.sales.find(x=>x.id===sale.id);
+ target.amount=cents(c.amount);target.note=note(c.note);
+ const oldShifts=state.labor.shifts.filter(x=>x.date===day);
+ const kept=new Set(c.shifts.map(x=>x.employeeId));
+ for(const x of oldShifts){
+  if(kept.has(x.employeeId))continue;
+  check(!state.labor.payments.some(p=>p.shiftId===x.id)&&!(state.labor.allocations||[]).some(a=>a.shiftId===x.id),'Não é possível retirar presença com pagamento ou adiantamento vinculado.');
+ }
+ next.labor.shifts=next.labor.shifts.filter(x=>x.date!==day||kept.has(x.employeeId));
+ for(const x of c.shifts){
+  const old=next.labor.shifts.find(j=>j.date===day&&j.employeeId===x.employeeId);
+  if(old){check(x.id===old.id,'Jornada divergente.');old.extra=cents(x.extra??old.extra);old.discount=cents(x.discount??old.discount);}
+  else next=apply(next,{type:'labor',command:{type:'shift',id:id(x.id),employeeId:x.employeeId,date:day,extra:x.extra??0,discount:x.discount??0}});
+ }
+ const oldExpenses=state.expenses.filter(x=>x.date===day);
+ const wanted=new Set(c.expenses.map(x=>x.id));
+ next.expenses=next.expenses.filter(x=>x.date!==day||wanted.has(x.id));
+ for(const x of c.expenses){
+  cents(x.amount);
+  const old=next.expenses.find(e=>e.id===x.id);
+  check(x.amount>0||old?.amount===0,'Despesa deve ser positiva.');
+  if(old){check(old.date===day,'Despesa de outro dia.');old.amount=x.amount;old.category=label(x.category);old.description=label(x.description);}
+  else {check(!oldExpenses.some(e=>e.id===x.id),'Despesa divergente.');next=apply(next,{type:'expense',id:id(x.id),date:day,amount:x.amount,category:x.category,description:x.description});}
+ }
+ verify(next);return {state:next,report:report(next,day,day)};
+}
 function report(s,from,to){
  verify(s);date(from);date(to);check(from<=to,'Período inválido.');
  const within=x=>x.date>=from&&x.date<=to;
@@ -109,5 +145,5 @@ function report(s,from,to){
  newNetCash:sales-expenses-labor.cashPaid+investments.contribution-investments.withdrawal-investments.asset,
  historicalCashAvailable:history.length===0,investments,labor,legacy:old};
 }
-root.BarracaBusiness={empty,verify,apply,report,closeDay,archiveChanges};
+root.BarracaBusiness={empty,verify,apply,report,closeDay,editDay,archiveChanges};
 })(globalThis);

@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import '../migration/diarias.js';
+import '../migration/legacy.js';
+import '../migration/business.js';
+import '../migration/sia-daily.js';
+const B=BarracaBusiness,day='2026-12-19';
+const tables={'Lançamentos':[['Data','Vendas (R$)','Comissão Jhuly (R$)','Extra Jhuly (R$)','Adiant. Jhuly (R$)','Saldo Jhuly (R$)','Selma trabalhou?','Diária Selma (R$)','Total Funcionários (R$)','Despesas (R$)','Resultado líquido (R$)','Observação'],['2026-11-05',1000,50,0,0,0,'Sim',40,90,10,900,'Histórico fictício']], 'Funcionários':[[],[],['Nome','Regime','Valor diária (R$)','Ativo','Observação']], '_Jornadas':[[],[],['Data','Funcionário','Valor do dia (R$)','Origem','Observação','ID']], 'Despesas':[[]], 'Investimentos':[[]]};
+let state=B.apply(B.empty(),{type:'archive',tables,cutover:'2026-11-06',acceptHistoricalCommission:true});
+for(const employeeId of ['a','b','c']){
+ state=B.apply(state,{type:'labor',command:{type:'employee',id:employeeId,name:'Pessoa '+employeeId}});
+ state=B.apply(state,{type:'labor',command:{type:'rate',id:'r'+employeeId,employeeId,from:day,rate:5000}});
+}
+state=B.closeDay(state,{id:'sale',date:day,amount:20000,note:'Anterior',shifts:[{id:'sa',employeeId:'a'},{id:'sb',employeeId:'b'}],expenses:[{id:'e',category:'X',description:'Despesa',amount:2000}]}).state;
+state=B.apply(state,{type:'labor',command:{type:'payment',id:'p',employeeId:'a',date:day,shiftId:'sa',amount:3000}});
+const original=JSON.stringify(state);
+const base={id:'sale',date:day,amount:25000,note:'Corrigido',shifts:[{id:'sa',employeeId:'a',extra:1000,discount:0},{id:'sc',employeeId:'c'}],expenses:[{id:'e',category:'X',description:'Corrigida',amount:3000}]};
+const next=B.editDay(state,base);
+assert.equal(JSON.stringify(state),original);
+assert.equal(next.state.sales.length,1);
+assert.equal(next.state.sales[0].id,'sale');
+assert.equal(next.report.sales,25000);
+assert.equal(next.report.laborAccrued,11000);
+assert.equal(next.report.operatingExpense,3000);
+assert.equal(next.report.operatingResult,11000);
+assert.deepEqual(next.state.labor.payments,state.labor.payments);
+assert.deepEqual(next.state.archive,state.archive);
+assert.equal(next.state.expenses[0].id,'e');
+assert.equal(next.state.labor.shifts.some(x=>x.id==='sb'),false);
+assert.throws(()=>B.editDay(state,{...base,shifts:[base.shifts[1]]}),/pagamento/);
+assert.throws(()=>B.editDay(state,{...base,shifts:[{...base.shifts[0],discount:4000}]}),/Pagamento excede/);
+assert.throws(()=>B.editDay(state,{...base,date:'2026-11-05'}),/Somente fechamentos/);
+assert.throws(()=>B.editDay(state,{...base,expenses:[{...base.expenses[0],amount:-1}]}),/Valor inválido/);
+assert.deepEqual(BarracaSiaDaily.snapshot(next.state,Date.parse('2026-12-19T15:00:00Z')).days.find(x=>x.day===day),{day,sales:25000,labor:11000,expenses:3000});
+console.log('Edição preserva o fechamento, pagamentos, arquivo e totais, protege jornadas pagas e mantém o estado original.');
