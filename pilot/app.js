@@ -8,7 +8,8 @@ const uid=()=>crypto.randomUUID(),money=n=>(n/100).toLocaleString('pt-BR',{style
 function displayDate(value){return typeof value==='string'?value.replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$3/$2/$1'):value}
 function displayMonth(value){return typeof value==='string'?value.replace(/^(\d{4})-(\d{2})$/,'$2/$1'):value}
 function displayDates(value){return String(value).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g,'$3/$2/$1')}
-function message(t){$('msg').textContent=displayDates(t)}
+function suppressDuplicateFeedback(){const m=$('msg'),f=$('operationFeedback');m.hidden=!!m.textContent&&m.textContent===f.textContent;}
+function message(t){$('msg').textContent=displayDates(t);suppressDuplicateFeedback()}
 function persist(next){if(locked||localStorage.getItem(key)!==persisted)throw Error('Dados locais bloqueados ou alterados em outra aba.');validateLocal(next);const raw=JSON.stringify(next);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)throw Error('Salvamento não confirmado.');persisted=raw;model=next;s=model.labor;syncDraft=false;render()}
 function operationBase(){
  if(globalThis.BarracaConfig?.reviewOnly!==false)throw Error('Operação em conferência; novos registros bloqueados.');
@@ -35,7 +36,7 @@ function refreshShifts(){options('payShift',[['','Sem vínculo (adiantamento)'],
 function balance(x){return D.shiftBalance(s,x)}
 function refreshCredits(){options('credit',s.payments.filter(p=>D.creditBalance(s,p)>0).map(p=>[p.id,emp(p.employeeId)+' — '+displayDate(p.date)+' — '+money(D.creditBalance(s,p))]));refreshAllocate()}
 function refreshAllocate(){const p=s.payments.find(p=>p.id===val('credit'));options('allocateShift',p?s.shifts.filter(x=>x.employeeId===p.employeeId&&balance(x)>0).map(x=>[x.id,displayDate(x.date)+' — '+money(balance(x))]):[])}
-function renderReport(){try{const b=B.report(model,val('from'),val('to')),r=b.labor;$('businessKpis').replaceChildren();for(const [label,value] of [['Vendas',b.sales],['Despesas',b.operatingExpense],['Mão de obra',b.laborAccrued],['Resultado operacional (sem CMV)',b.operatingResult],['Caixa operacional (novo)',b.newOperatingCash],['Caixa após capital (novo)',b.newNetCash]]){const box=document.createElement('div');box.className='kpi';box.textContent=label;const strong=document.createElement('strong');strong.textContent=money(value);box.append(strong);$('businessKpis').append(box)}$('kpis').replaceChildren();for(const [label,value] of [['Custo das jornadas',r.expenseAccrued],['Saída de caixa',r.cashPaid],['Jornadas em aberto',r.outstanding],['Sem vínculo',r.unallocated]]){const box=document.createElement('div');box.className='kpi';box.textContent=label;const b=document.createElement('strong');b.textContent=money(value);box.append(b);$('kpis').append(box)}$('summary').replaceChildren();for(const x of r.employees)row('summary',[x.name,String(x.days),money(x.earned),money(x.paid),money(x.outstanding),money(x.unallocated)])}catch(e){message(e.message)}}
+function renderReport(){try{const b=B.report(model,val('from'),val('to')),r=b.labor;$('businessKpis').replaceChildren();$('cashKpis').replaceChildren();for(const [label,value] of [['Caixa operacional (novo)',b.newOperatingCash],['Caixa após capital (novo)',b.newNetCash]]){const box=make('div',label,'kpi');box.append(make('strong',money(value)));$('cashKpis').append(box)}for(const [label,value] of [['Faturamento',b.sales],['Funcionários',b.laborAccrued],['Despesas',b.operatingExpense],['Resultado operacional (sem CMV)',b.operatingResult]]){const box=document.createElement('div');box.className='kpi';box.textContent=label;const strong=document.createElement('strong');strong.textContent=money(value);box.append(strong);$('businessKpis').append(box)}$('kpis').replaceChildren();for(const [label,value] of [['Custo das jornadas',r.expenseAccrued],['Saída de caixa',r.cashPaid],['Jornadas em aberto',r.outstanding],['Sem vínculo',r.unallocated]]){const box=document.createElement('div');box.className='kpi';box.textContent=label;const b=document.createElement('strong');b.textContent=money(value);box.append(b);$('kpis').append(box)}$('summary').replaceChildren();for(const x of r.employees)row('summary',[x.name,String(x.days),money(x.earned),money(x.paid),money(x.outstanding),money(x.unallocated)])}catch(e){message(e.message)}}
 function render(){
  $('archiveStatus').textContent=model.archive?model.archive.history.length+' lançamentos preservados. Transição: '+displayDate(model.cutover)+'.'+(model.archive.warnings.length?' '+model.archive.warnings.length+' divergências históricas preservadas; saldos antigos não foram convertidos em obrigações.':''):'Nenhum histórico importado. Novos registros bloqueados até a conferência.';
  $('archiveImport').disabled=locked||cloudBusy||!!session?.state().busy||(!!model.archive&&globalThis.BarracaConfig?.reviewOnly!==true);
@@ -75,7 +76,7 @@ bind('exportArchiveBefore',()=>{const raw=localStorage.getItem(key+'.beforeArchi
 bind('exportBefore',()=>{const raw=localStorage.getItem(key+'.beforeRestore')??localStorage.getItem(key+'.beforeAutoReceive');if(!raw)throw Error('Nenhuma cópia anterior disponível.');download(JSON.stringify({format:'barraca-pilot-v1',data:JSON.parse(raw)},null,2),'barraca-antes-restauracao.json')});
 function fileJson(id){const f=$(id).files[0];if(!f)throw Error('Selecione um arquivo JSON.');if(f.size>5*1024*1024)throw Error('Arquivo grande demais.');return f.text().then(t=>JSON.parse(t.replace(/^\uFEFF/,'').trim()))}
 async function withUi(fn,feedbackId=null){
- const feedback=(value,kind)=>{if(!feedbackId)return;const el=$(feedbackId);el.textContent=displayDates(value);el.dataset.state=kind;};
+ const feedback=(value,kind)=>{if(!feedbackId)return;const el=$(feedbackId);el.textContent=displayDates(value);el.dataset.state=kind;if(feedbackId==='operationFeedback')suppressDuplicateFeedback();};
  if(locked||cloudBusy||session?.state().busy){const t='Operação bloqueada. Confira os dados locais ou aguarde a sincronização.';message(t);feedback(t,'error');return}
  cloudBusy=true;feedback(feedbackId==='archiveFeedback'?'Conferindo o arquivo e os registros existentes…':'Conferindo e processando a operação…','busy');refreshCloud();
  try{const result=await fn();if(feedbackId)feedback(result||'Operação cancelada. Nenhuma alteração realizada.',result&&!result.includes('envio não confirmado')?'success':'notice')}
@@ -219,14 +220,14 @@ function renderHome(){
  const [from,to]=bounds($('homeMonth').value||today.slice(0,7)),r=B.report(model,from,to),k=$('homeKpis');k.replaceChildren();
  for(const [label,value] of [['Faturamento',r.legacyDays+r.newDays?money(r.sales):'Sem lançamentos'],['Funcionários',money(r.laborAccrued)],['Despesas',money(r.operatingExpense)],['Resultado da Barraca (sem CMV)',r.legacyDays+r.newDays?money(r.operatingResult):'Não apurado']]){const c=make('div',label,'kpi');c.append(make('strong',value));k.append(c)}
  $('homeCoverage').textContent=(r.legacyDays+r.newDays)+' dia(s) com vendas registradas. Resultado sem CMV; consulte a Central Financeira para consolidação.';
- $('employeeMonth').textContent='Competência: '+displayMonth(from.slice(0,7))+' (mês do resumo mensal).';
+ $('employeeMonth').textContent='Mês: '+displayMonth(from.slice(0,7));
  const e=$('homeEmployees'),activeEmployees=s.employees.filter(emp=>emp.active);e.replaceChildren();for(const emp of activeEmployees){const summary=r.labor.employees.find(x=>x.employeeId===emp.id),rate=s.rates.filter(x=>x.employeeId===emp.id&&x.from<=to).sort((a,b)=>b.from.localeCompare(a.from))[0];const c=make('article',undefined,'employeeCard');c.append(make('strong',emp.name),make('small','Ativo · '+(rate?'Diária '+money(rate.rate):'Diária não definida')));const g=make('div',undefined,'employeeStats');for(const [l,v] of [['Dias',String(summary.days)],['Pago',money(summary.paid)],['Em aberto',money(summary.outstanding)]]){const a=make('div',l);a.append(make('b',v));g.append(a)}const edit=make('button','Editar','secondary employeeEditButton');edit.type='button';edit.setAttribute('aria-label','Editar '+emp.name);edit.onclick=()=>openEmployeeEditor(emp.id);c.append(g,edit);e.append(c)}if(!activeEmployees.length)e.append(make('p','Nenhum funcionário ativo.'));
  const entries=allSales();$('recentSales').replaceChildren();for(const x of entries.slice(0,3))$('recentSales').append(saleCard(x));if(!entries.length)$('recentSales').append(make('p','Nenhum lançamento registrado.'));
  $('dailyHistory').replaceChildren();const filtered=entries.filter(x=>x.date>=from&&x.date<=to);for(const x of filtered)$('dailyHistory').append(saleCard(x));if(!filtered.length)$('dailyHistory').append(make('p','Nenhum lançamento no mês selecionado.'));
 }
 function changeMonth(delta){const [y,m]=$('homeMonth').value.split('-').map(Number),d=new Date(Date.UTC(y,m-1+delta,1));$('homeMonth').value=d.toISOString().slice(0,7);renderHome()}
 $('homeMonth').value=today.slice(0,7);$('homeMonth').onchange=renderHome;$('prevMonth').onclick=()=>changeMonth(-1);$('nextMonth').onclick=()=>changeMonth(1);
-$('showHistory').onclick=()=>{const e=$('dailyHistory');e.hidden=!e.hidden;$('showHistory').textContent=e.hidden?'Ver mais lançamentos':'Fechar histórico'};
+$('showHistory').onclick=()=>{const e=$('dailyHistory'),button=$('showHistory');e.hidden=!e.hidden;$('recentSales').hidden=!e.hidden;button.textContent=e.hidden?'Ver lançamentos do mês':'Voltar aos últimos lançamentos';button.setAttribute('aria-expanded',String(!e.hidden));$('historyHeading').textContent=e.hidden?'Últimos lançamentos':'Lançamentos do mês'};
 let deletingDay=null,deleteDayBase=null,deleteDayPrevDraft=false,deleteDaySaved=false,deleteDayBusy=false;
 function openDeleteDay(id){
  const sale=model.sales.find(x=>x.id===id),editor=$('deleteDayEditor');if(!sale||editor.open||cloudBusy)return;
@@ -367,23 +368,29 @@ function openClosingChat(){const chat=$('saleAction');$('barracaActions').open=f
 $('closingChatOpen').onclick=openClosingChat;
 $('closingChatClose').onclick=()=>$('saleAction').close();
 $('saleAction').addEventListener('close',()=>{$('closingChatOpen').setAttribute('aria-expanded','false');$('closingChatOpen').focus({preventScroll:true});});
+let reportHomeMonth=$('homeMonth').value;
 function showAction(id){
  if(id==='saleAction'){openClosingChat();return;}
  const section=$(id),view=$('actionView'),menu=$('barracaActions');
  if(!section||!section.classList.contains('actionForm'))return;
+ // Only the chosen workspace is shown. Hidden fields remain in their original DOM.
+ if(section.hidden){for(const d of section.querySelectorAll('details'))d.open=false;}
  for(const form of view.querySelectorAll('.actionForm'))form.hidden=form!==section;
- view.hidden=false;menu.open=false;
+ if(id==='settingsAction'&&!model.archive)$('archiveAction').open=true;
+ if(id==='reportAction'&&reportHomeMonth!==$('homeMonth').value){reportHomeMonth=$('homeMonth').value;const [from,to]=bounds(reportHomeMonth);$('from').value=from;$('to').value=reportHomeMonth===today.slice(0,7)?today:to;renderReport()}
+ view.hidden=false;$('homeView').hidden=true;$('homeConnection').hidden=id==='settingsAction';menu.open=false;
  menu.scrollIntoView({block:'start'});
  section.querySelector('h2').focus({preventScroll:true});
 }
 function closeAction(){
  const view=$('actionView'),menu=$('barracaActions');
  for(const form of view.querySelectorAll('.actionForm'))form.hidden=true;
- view.hidden=true;menu.open=true;
+ view.hidden=true;$('homeView').hidden=false;$('homeConnection').hidden=false;menu.open=true;
  menu.scrollIntoView({block:'start'});
  menu.querySelector('summary').focus({preventScroll:true});
 }
 $('actionBack').onclick=closeAction;
+$('barracaActions').addEventListener('toggle',()=>{if($('barracaActions').open&&!$('actionView').hidden)closeAction()});
 for(const button of document.querySelectorAll('[data-open-action]'))button.onclick=()=>showAction(button.dataset.openAction);
 for(const button of document.querySelectorAll('.sectionHelp'))button.onclick=()=>{const panel=$(button.getAttribute('aria-controls'));panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));};
 
