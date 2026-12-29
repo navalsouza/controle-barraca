@@ -8,12 +8,15 @@ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length);
 for(const [,id] of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),'Controle ausente: '+id);
 const targets=[...html.matchAll(/data-open-action="([^"]+)"/g)].map(m=>m[1]);
-assert.equal(targets.length,10);assert.equal(new Set(targets).size,10);
+assert.deepEqual(targets,['expenseAction','employeeSection','reportAction','settingsAction']);assert.equal(new Set(targets).size,4);
 for(const id of targets.filter(id=>id!=='saleAction'))assert.match(html,new RegExp('<section id="'+id+'" class="actionForm" hidden>'));
 assert.match(html,/<div id="actionView" hidden>/);
 assert.doesNotMatch(html,/<details class="actionDetails">/);
 assert.match(html,/<section id="employeeSection" class="actionForm" hidden>[\s\S]*?id="homeEmployees"[\s\S]*?id="employees"[\s\S]*?<\/section>/);
-assert.match(html,/<section id="archiveAction" class="actionForm" hidden>[\s\S]*?id="archiveImport"[\s\S]*?id="historyRows"[\s\S]*?<\/section>/);
+assert.match(html,/<section id="settingsAction" class="actionForm" hidden>[\s\S]*?id="archiveImport"[\s\S]*?<\/section>/);
+assert.match(html,/<section id="reportAction" class="actionForm" hidden>[\s\S]*?id="businessKpis"[\s\S]*?id="historyRows"[\s\S]*?<\/section>/);
+assert.match(html,/<div id="homeView">/);
+for(const id of ["capitalAction","paymentAction","presenceAction","rateAction","archiveAction","manualSync","localBackup"])assert.match(html,new RegExp('<details id="'+id+'" class="subSection">'));
 assert.match(html,/<dialog id="saleAction" aria-labelledby="closingChatTitle"/);
 assert.match(html,/id="closingChatOpen"[^>]*aria-haspopup="dialog"/);
 assert.match(html,/<details id="barracaActions">/);
@@ -21,20 +24,20 @@ assert.equal([...html.matchAll(/<details\b/g)].length,[...html.matchAll(/<\/deta
 assert.match(config,/reviewOnly:false/);
 const code=js.slice(js.indexOf('function showAction(id)'),js.indexOf("$('actionBack').onclick"));
 assert.ok(code.includes('function closeAction'));
-const calls=[],forms=targets.filter(id=>id!=='saleAction').map(id=>({id,hidden:true,classList:{contains:c=>c==='actionForm'},querySelector(){return{focus(){}}}}));
+const calls=[],forms=targets.filter(id=>id!=='saleAction').map(id=>({id,hidden:true,classList:{contains:c=>c==='actionForm'},querySelector(){return{focus(){}}},querySelectorAll(){return[]}}));
 const menu={open:true,scrollIntoView(){calls.push('scroll')},querySelector(){return{focus(){}}}};
 const view={hidden:true,querySelectorAll(){return forms}};
-const ctx={$:id=>id==='barracaActions'?menu:id==='actionView'?view:forms.find(x=>x.id===id),openClosingChat(){menu.open=false;calls.push('saleAction')}};
+const home={hidden:false},connection={hidden:false};const ctx={reportHomeMonth:'2026-12',model:{archive:{}},$:id=>id==='barracaActions'?menu:id==='actionView'?view:id==='homeView'?home:id==='homeConnection'?connection:id==='homeMonth'?{value:'2026-12'}:forms.find(x=>x.id===id),openClosingChat(){menu.open=false;calls.push('saleAction')}};
 vm.runInNewContext(code,ctx);
 for(const id of targets){
  menu.open=true;ctx.showAction(id);assert.equal(menu.open,false);
  if(id!=='saleAction'){
-  assert.equal(view.hidden,false);assert.deepEqual(forms.filter(x=>!x.hidden).map(x=>x.id),[id]);
-  ctx.closeAction();assert.equal(view.hidden,true);assert.equal(menu.open,true);assert.ok(forms.every(x=>x.hidden));
+  assert.equal(view.hidden,false);assert.equal(home.hidden,true);assert.deepEqual(forms.filter(x=>!x.hidden).map(x=>x.id),[id]);
+  ctx.closeAction();assert.equal(view.hidden,true);assert.equal(home.hidden,false);assert.equal(menu.open,true);assert.ok(forms.every(x=>x.hidden));
  }
 }
 ctx.showAction('unknown');assert.equal(view.hidden,true);
-console.log('Menu SIA: dez destinos, apenas uma ação visível, retorno ao menu e controles preservados.');
+console.log('Menu SIA: quatro módulos, apenas um visível, retorno ao painel e controles preservados.');
 
 assert.match(html,/id="archiveFeedback"[^>]*role="status"/);
 assert.ok(html.indexOf('id="archiveImport"')<html.indexOf('id="archiveFeedback"'));

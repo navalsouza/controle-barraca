@@ -97,8 +97,7 @@ async function closeDay(page,date,amount,withDetails=false){
   await page.locator('#closingExpenseDescription').fill('Despesa fictícia');
   await page.locator('#closingExpenseAmount').fill('10.00');
   await page.locator('#closingChatClose').click();assert.equal(await chat.isVisible(),false);
-  await page.locator('#barracaActions > summary').click();
-  await page.locator('[data-open-action=saleAction]').click();
+  await open.click();
   assert.equal(await page.locator('#saleAmount').inputValue(),amount);
   assert.equal(await page.locator('#closingEmployees input[value=ativo]').isChecked(),true);
   assert.equal(await page.locator('#closingExpenseAmount').inputValue(),'10.00');
@@ -141,7 +140,7 @@ try{
 
   // Routine details are hidden by default and available through the three contextual help buttons.
   assert.equal(await page.locator('#operationStatus').isVisible(),false);
-  for(const [id,content] of [['syncHelp',/Sincronização automática ativa.*planilha histórica original/s],['monthlyHelp',/dia\(s\) com vendas registradas.*CMV/s],['resultHelp',/Despesas operacionais.*Compras e consumo de estoque/s]]){
+  for(const [id,content] of [['syncHelp',/Sincronização automática ativa.*planilha histórica original/s],['monthlyHelp',/dia\(s\) com vendas registradas.*CMV/s]]){
    const button=page.locator('#'+id),panel=page.locator('#'+await button.getAttribute('aria-controls'));
    assert.equal(await panel.isVisible(),false);
    assert.equal(await button.getAttribute('aria-expanded'),'false');
@@ -155,28 +154,55 @@ try{
    assert.equal(await button.getAttribute('aria-expanded'),'false');
   }
   assert.match(await page.locator('#homeKpis').innerText(),/sem CMV/);
-  assert.match(await page.locator('#businessKpis').innerText(),/sem CMV/);
+  assert.equal(await page.locator('#businessKpis').isVisible(),false);
   const before=await page.evaluate(k=>localStorage.getItem(k),key);
   assert.equal(await page.locator('#actionView').isVisible(),false);
   assert.equal(await page.locator('.actionForm:visible').count(),0);
   assert.equal(await page.locator('.actionDetails').count(),0);
   assert.equal(await page.locator('#homeEmployees').isVisible(),false);
   assert.equal(await page.locator('#historyRows').isVisible(),false);
-  const actions=await page.locator('[data-open-action]').evaluateAll(buttons=>buttons.map(b=>b.dataset.openAction).filter(id=>id!=='saleAction'));
+  const actions=await page.locator('[data-open-action]').evaluateAll(buttons=>buttons.map(b=>b.dataset.openAction));
+  assert.deepEqual(actions,['expenseAction','employeeSection','reportAction','settingsAction']);
   await page.locator('#barracaActions > summary').click();
+  if(process.env.BARRACA_SCREENSHOT_DIR)await page.screenshot({path:process.env.BARRACA_SCREENSHOT_DIR+'/'+(page===pc?'pc':'phone')+'-menu.png',fullPage:true});
   for(const id of actions){
    await page.locator('[data-open-action='+id+']').click();
    assert.equal(await page.locator('#'+id).isVisible(),true);
    assert.equal(await page.locator('.actionForm:visible').count(),1);
    assert.equal(await page.locator('#barracaActions').evaluate(x=>x.open),false);
-   assert.equal(await page.locator('#homeKpis').isVisible(),true);
-   if(id==='employeeSection'){assert.equal(await page.locator('#homeEmployees').isVisible(),true);assert.match(await page.locator('#employeeMonth').innerText(),/12\/2026/);}
-   if(id==='archiveAction'){assert.equal(await page.locator('#archiveImport').isVisible(),true);assert.equal(await page.locator('#historyRows').isVisible(),true);assert.match(await page.locator('#historyRows').innerText(),/11\/2026/);}
+   assert.equal(await page.locator('#homeKpis').isVisible(),false);
+   if(process.env.BARRACA_SCREENSHOT_DIR)await page.screenshot({path:process.env.BARRACA_SCREENSHOT_DIR+'/'+(page===pc?'pc':'phone')+'-'+id+'.png',fullPage:true});
+   const show=async (id,control)=>{assert.equal(await page.locator('#'+control).isVisible(),false);await page.locator('#'+id+' > summary').click();assert.equal(await page.locator('#'+control).isVisible(),true);};
+   if(id==='expenseAction'){
+    assert.equal(await page.locator('#expenseSave').isVisible(),true);
+    await show('capitalAction','investmentSave');assert.equal(await page.locator('#movementHistory').evaluate(x=>x.open),false);await page.locator('#movementHistory > summary').click();assert.equal(await page.locator('#movementHistory .table').isVisible(),true);
+   }
+   if(id==='employeeSection'){
+    assert.equal(await page.locator('#homeEmployees').isVisible(),true);assert.match(await page.locator('#employeeMonth').innerText(),/12\/2026/);
+    await show('paymentAction','pay');await show('allocationAction','allocate');await show('paymentHistory','payments');
+    await show('presenceAction','saveShift');await show('shiftHistory','shifts');await show('employeeManagement','employees');await show('rateAction','saveRate');
+   }
+   if(id==='reportAction'){
+    assert.match(await page.locator('#businessKpis').innerText(),/sem CMV/);
+    assert.equal(await page.locator('#resultHelpPanel').isVisible(),false);await page.locator('#resultHelp').click();
+    assert.match(await page.locator('#resultHelpPanel').innerText(),/CMV.*Compras e consumo de estoque/s);await page.locator('#resultHelp').click();
+    await show('cashReport','cashKpis');await show('staffReport','summary');await show('archiveHistory','historyRows');assert.match(await page.locator('#historyRows').innerText(),/11\/2026/);
+   }
+   if(id==='settingsAction'){
+    assert.equal(await page.locator('#googleHome').isVisible(),false);assert.equal(await page.locator('#cloudAuto').isVisible(),true);await show('manualSync','cloudRestore');await show('localBackup','export');await show('archiveAction','archiveImport');
+   }
    await page.locator('#actionBack').click();
    assert.equal(await page.locator('#actionView').isVisible(),false);
    assert.equal(await page.locator('#barracaActions').evaluate(x=>x.open),true);
   }
   await page.locator('#barracaActions > summary').click();
+  assert.equal(await page.locator('#homeKpis').isVisible(),true);
+  await page.locator('#homeMonth').fill('2026-11');await page.locator('#barracaActions > summary').click();
+  await page.locator('[data-open-action=reportAction]').click();
+  assert.equal(await page.locator('#from').inputValue(),'2026-11-01');assert.equal(await page.locator('#to').inputValue(),'2026-11-30');
+  await page.locator('#actionBack').click();await page.locator('#barracaActions > summary').click();await page.locator('#homeMonth').fill('2026-12');
+  await page.locator('#showHistory').click();assert.equal(await page.locator('#dailyHistory').isVisible(),true);assert.equal(await page.locator('#recentSales').isVisible(),false);
+  await page.locator('#showHistory').click();assert.equal(await page.locator('#dailyHistory').isVisible(),false);assert.equal(await page.locator('#recentSales').isVisible(),true);
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),before);
   if(process.env.BARRACA_SCREENSHOT_DIR)await page.screenshot({path:process.env.BARRACA_SCREENSHOT_DIR+'/'+(page===pc?'pc':'phone')+'-inicio.png',fullPage:true});
  }
@@ -194,8 +220,7 @@ try{
  await pulse(pc);await count(pc,2);
  assert.equal(drive.size,3);
  // A user editing in the receiving device must not see the draft replaced.
- await pwa.locator("#barracaActions > summary").click();
- await pwa.locator('[data-open-action=saleAction]').click();
+ await pwa.locator('#closingChatOpen').click();
  await pwa.locator('#saleAmount').fill('17.00');
  await pulse(pwa);
  assert.equal(await pwa.locator('#saleAmount').inputValue(),'17.00');
@@ -256,6 +281,7 @@ try{
  await pc.locator('#closingEmployees label').filter({hasText:'Nova Pessoa'}).waitFor();
  assert.equal(await pc.locator('#closingEmployees input[value="'+added.id+'"]').isDisabled(),false);
  await pc.locator('#closingChatClose').click();
+ await pc.locator('#actionBack').click();await phone.locator('#actionBack').click();
  // Correct an actual (fictitious) existing closing from the expanded card, not a second sale.
  const original=JSON.parse(await pc.evaluate(k=>localStorage.getItem(k),key));
  const originalSale=original.sales.find(x=>x.date==='2026-12-19');
